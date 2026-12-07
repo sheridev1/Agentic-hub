@@ -6,7 +6,9 @@ export const root = path.resolve(import.meta.dirname, '..')
 try { process.loadEnvFile(path.join(root, '.env')) } catch (e) { if (e.code !== 'ENOENT') throw e }
 
 const home = p => path.resolve(p.replace(/^~(?=$|[\\/])/, os.homedir()))
-const raw = JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8'))
+// AGENT_HUB_CONFIG and AGENT_HUB_DATA: another config file and data folder (the tests use them, so they never touch yours)
+const raw = JSON.parse(fs.readFileSync(process.env.AGENT_HUB_CONFIG || path.join(root, 'config.json'), 'utf8'))
+export const dataDir = process.env.AGENT_HUB_DATA || path.join(root, 'data')
 
 if ((process.env.APP_PASSWORD || '').length < 8) throw new Error('APP_PASSWORD is missing or shorter than 8 characters — copy .env.example to .env and fill it in')
 

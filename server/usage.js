@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { listChats } from './agent.js'
-import { root } from './config.js'
+import { dataDir, root } from './config.js'
 
 const PROJECTS = path.join(os.homedir(), '.claude', 'projects')
 const FLOW = { brain: 'Brain', 'brain-reader': 'Readers', 'brain-verifier': 'Verifier', 'brain-builder': 'Builders', 'brain-checker': 'Checker', 'brain-qa': 'Preview QA', 'brain-learner': 'Learner', 'brain-reviewer': 'Reviewer', prwatch: 'PR watcher', pipewatch: 'Pipeline watcher' }
@@ -111,7 +111,7 @@ function agentHubIndex () {
   const chats = new Map(listChats().map(c => [c.id, c]))
   const taskTicket = new Map()
   const tasks = new Map()
-  const dir = path.join(root, 'data', 'brain')
+  const dir = path.join(dataDir, 'brain')
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^day-.*\.json$/.test(f)) : []) {
     try {
       for (const t of JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).tasks || []) {

@@ -8,7 +8,8 @@
     "start": "node server/index.js",
     "prwatch:check": "node server/bitbucket.js",
     "autostart": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart.ps1",
-    "autostart:off": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart.ps1 -Remove"
+    "autostart:off": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart.ps1 -Remove",
+    "test": "node --test tests/*.test.mjs"
   },
   "description": "Phone-friendly web app for chatting with Claude Code agents",
   "dependencies": {

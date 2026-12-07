@@ -11,7 +11,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import * as agent from '../agent.js'
 import * as bitbucket from '../bitbucket.js'
-import { config, root } from '../config.js'
+import { config, dataDir, root } from '../config.js'
 import * as deps from '../deps.js'
 import * as git from '../git.js'
 import * as jira from '../jira.js'
@@ -29,7 +29,7 @@ import * as readers from './readers.js'
 export const MARK = '🧠 Brain inbox' // also matched in web/src (WATCH marks)
 const cfg = config.brain
 const repo = config.repos.find(r => r.name === cfg.repo)
-fs.mkdirSync(path.join(root, 'data', 'brain'), { recursive: true })
+fs.mkdirSync(path.join(dataDir, 'brain'), { recursive: true })
 
 // The read tools of whichever Atlassian connector is set up: the old one, "Atlassian MCP" (v2) or "Atlassian Rovo".
 const ATLASSIAN_READ = ['claude_ai_Atlassian', 'claude_ai_Atlassian_MCP', 'claude_ai_Atlassian_Rovo'].flatMap(server =>

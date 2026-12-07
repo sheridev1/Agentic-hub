@@ -8,7 +8,7 @@
 // those agents' instructions, and into data/review-lessons.md for reviews outside Agent Hub.
 import fs from 'node:fs'
 import path from 'node:path'
-import { root } from '../config.js'
+import { dataDir } from '../config.js'
 import { load, save } from '../store.js'
 
 export const FOR = ['brain', 'builder', 'checker', 'qa']
@@ -19,7 +19,7 @@ let lessons = load('brain/lessons.json', []).map(l => ({ for: ['brain'], origin:
 // what the learner has already read (comment ids) and its last runs
 let learned = { comments: [], runs: [], ...load('brain/learned.json', {}) }
 
-const MD = path.join(root, 'data', 'review-lessons.md')
+const MD = path.join(dataDir, 'review-lessons.md')
 function persist () {
   // over the cap, forget the lessons that came up least and longest ago (the user's own corrections last)
   if (lessons.length > MAX) {
@@ -84,8 +84,10 @@ export function noteRun (run, commentIds = []) {
 }
 
 // The block that goes into an agent's instructions.
-export function textFor (role) {
-  const list = forRole(role).slice(0, 40)
+// limit and repoWide: a short list (task builders get the 10 most useful whole-repo lessons; the ones for the files they
+// change come from scripts/lessons.mjs at review time)
+export function textFor (role, { limit = 40, repoWide = false } = {}) {
+  const list = forRole(role).filter(l => !repoWide || !l.area).slice(0, limit)
   if (!list.length) return ''
   const line = l => `- [${l.id}]${l.area ? ` (${l.area})` : ''} ${l.text}`
   if (role === 'brain') return `\n\nLessons from the user's earlier corrections (follow them):\n${list.map(l => `- ${l.text}`).join('\n')}`

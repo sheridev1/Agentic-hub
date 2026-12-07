@@ -17,6 +17,24 @@
         <div v-else-if="s.ticketsError" class="text-negative">Jira: {{ s.ticketsError }}</div>
       </div>
 
+      <!-- the day in numbers, to tune the flow from evidence -->
+      <div v-if="report" class="ah-card q-pa-md text-body2 q-mb-lg column q-gutter-y-xs">
+        <div class="row items-center no-wrap">
+          <b class="col">Today in numbers</b>
+          <q-btn flat round dense size="sm" icon="refresh" class="ah-ghost" aria-label="Refresh the numbers" :loading="busy === 'report'" @click="loadReport" />
+          <q-btn flat round dense size="sm" :icon="showReport ? 'expand_less' : 'expand_more'" class="ah-ghost" :aria-label="showReport ? 'Hide the tasks' : 'Show the tasks'" @click="showReport = !showReport" />
+        </div>
+        <div class="text-muted">Agent Hub ${{ report.totals.agentHub.toFixed(2) }} · tasks ${{ report.totals.tasks.toFixed(2) }} · Brain ${{ report.totals.brain.toFixed(2) }} ({{ report.totals.brainSessions }} {{ report.totals.brainSessions === 1 ? 'session' : 'sessions' }}) · learner ${{ report.totals.learner.toFixed(2) }} ({{ report.totals.learnerRuns }} {{ report.totals.learnerRuns === 1 ? 'run' : 'runs' }}) · your chats ${{ report.totals.yourChats.toFixed(2) }}</div>
+        <template v-if="showReport">
+          <div v-for="r in report.tasks" :key="r.id" class="row no-wrap items-baseline q-gutter-x-sm text-caption">
+            <span class="col ellipsis">{{ r.title }}</span>
+            <span class="text-muted">${{ r.costUsd.toFixed(2) }} · review ×{{ r.reviewRounds }} · QA ×{{ r.qaRuns }}<template v-if="r.minutesToCommit !== null"> · committed after {{ r.minutesToCommit }} min</template></span>
+          </div>
+          <div v-if="!report.tasks.length" class="text-caption text-muted">No task worked today yet.</div>
+          <div class="text-caption text-muted">A task's cost is its chat's total so far, including earlier days.</div>
+        </template>
+      </div>
+
       <section v-for="g in groups" :key="g.key" class="q-mb-lg">
         <div class="ah-section-title">{{ g.label }} <span class="ah-chip q-ml-xs">{{ g.items.length }}</span></div>
         <div class="ah-card ah-list">
@@ -66,7 +84,7 @@
 
 <script setup>
 import { useQuasar } from 'quasar'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { TASK_STATUS, ago, api, state } from '../store.js'
 
 const $q = useQuasar()
@@ -98,6 +116,12 @@ async function run (key, fn) {
   busy.value = key
   try { await fn() } catch (e) { fail(e) } finally { busy.value = '' }
 }
+const report = ref(null)
+const showReport = ref(false)
+const loadReport = () => run('report', async () => { report.value = await api('/api/tasks/report') })
+onMounted(loadReport)
+// fresh numbers when a task finishes a run
+watch(() => tasks.value.filter(t => !t.working).length, () => api('/api/tasks/report').then(r => { report.value = r }, () => {}))
 const poll = () => run('poll', async () => { state.tasks = await api('/api/tasks/poll', { method: 'POST' }) })
 const start = (t, mode) => run(t.id, () => api(`/api/tasks/${t.id}/start`, { method: 'POST', body: { mode } }))
 const notNow = t => run(t.id, () => api(`/api/tasks/${t.id}/close`, { method: 'POST' }))

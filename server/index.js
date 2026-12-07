@@ -6,7 +6,7 @@ import * as agent from './agent.js'
 import * as brain from './brain/index.js'
 import * as logins from './logins.js'
 import * as usage from './usage.js'
-import { config, permissionModes, root } from './config.js'
+import { config, dataDir, permissionModes, root } from './config.js'
 import { notify, subscribe, vapidPublicKey } from './notify.js'
 import './pipewatch.js'
 import * as ppl from './ppl.js'
@@ -46,7 +46,7 @@ app.post('/api/login', (req, res) => {
 
 // "The laptop was opened": scripts/on-open.ps1 calls this at sign-in, unlock and wake, with the key it
 // reads from data/brain/presence.key. It can only say "the user is here"; it returns nothing.
-const presenceFile = path.join(root, 'data', 'brain', 'presence.key')
+const presenceFile = path.join(dataDir, 'brain', 'presence.key')
 if (!fs.existsSync(presenceFile)) fs.writeFileSync(presenceFile, randomBytes(24).toString('hex'), { mode: 0o600 })
 const presenceKey = fs.readFileSync(presenceFile, 'utf8').trim()
 app.post('/api/presence', (req, res) => {
@@ -175,6 +175,7 @@ app.post('/api/watchers/:key/check', wrap(req => watcherOf(req).check()))
 const taskId = req => req.params.id
 const opt = (v, max, name) => v === undefined ? undefined : str(v, max, name)
 app.get('/api/tasks', wrap(() => tasks.status()))
+app.get('/api/tasks/report', wrap(req => tasks.report(req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : undefined)))
 app.post('/api/tasks/poll', wrap(() => tasks.pollNow()))
 app.post('/api/tasks/:id/start', wrap(req => tasks.start(taskId(req), { mode: req.body?.mode === 'investigate' ? 'investigate' : 'build' })))
 app.post('/api/tasks/:id/close', wrap(req => tasks.dismiss(taskId(req))))

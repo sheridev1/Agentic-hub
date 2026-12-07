@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { root } from './config.js'
+import { dataDir } from './config.js'
 
-const dir = path.join(root, 'data')
+const dir = dataDir
 fs.mkdirSync(dir, { recursive: true })
 const file = name => path.join(dir, name)
 

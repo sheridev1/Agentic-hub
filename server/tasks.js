@@ -50,7 +50,7 @@ let emitTimer
 function changed () {
   save('tasks.json', st)
   clearTimeout(emitTimer)
-  emitTimer = setTimeout(() => agent.bus.emit('event', { type: 'tasks', data: status() }), 100)
+  emitTimer = setTimeout(() => agent.bus.emit('event', { type: 'tasks', data: status() }), 100).unref()
 }
 const find = id => st.tasks.find(t => t.id === id)
 const must = id => find(id) || (() => { throw http(404, 'Task not found') })()
@@ -141,6 +141,7 @@ export function status () {
     autoStart: { prComments: cfg.prComments, aiReady: cfg.aiReady },
     browser: { chatId: b.chatId, title: b.chatId ? title(b.chatId) : '', since: b.since, waiting: b.waiting.map(title) },
     tasks: st.tasks.slice(0, 80).map(view),
+    queue: queueOrder().map(t => t.id), // the order queued tasks will run in
     tickets: st.tickets.map(k => ({ ...k, taskId: open.get(k.key) || '', pr: openPrFor(k.key, prs) })),
     ticketsAt: st.ticketsAt,
     ticketsError: st.ticketsError,
@@ -157,7 +158,7 @@ Rules:
 - node_modules is already installed here (a link to a shared install). Never run npm ci or npm install.
 - Before each phase (reading code, writing code, querying the database), check the available skills and invoke every one that fits (fams-frontend, fams-framework, fams-database and the rest), and follow it. Search inside the folder you need, not the whole repo, and keep tool output short (tail, grep).
 - Before you report a code change as ready, both of these must have run after your last code change, in this order. Agent Hub checks it, and Commit & push stays off until they have:
-  1. The code-review skill (Skill code-review with args "medium") on your uncommitted diff, also checked against the review lessons in ${path.join(root, 'data', 'review-lessons.md').replace(/\\/g, '/')}. Fix every "must fix" and "could break" finding, then run it again. Do not change code for a "check intent" finding or a design question: put it to the user (a your-call point, or status question). A suggestion to add a test is not a reason for another round: add the test if it is cheap, without running code-review again for a test-only change.
+  1. The code-review skill (Skill code-review with args "medium") on your uncommitted diff, also checked against the review lessons for the files you changed: run node "${path.join(root, 'scripts', 'lessons.mjs').split(path.sep).join('/')}" --diff . and pass what it prints to the review (a repeat of any lesson is a finding). Fix every "must fix" and "could break" finding, then run it again. Do not change code for a "check intent" finding or a design question: put it to the user (a your-call point, or status question). A suggestion to add a test is not a reason for another round: add the test if it is cheap, without running code-review again for a test-only change.
   2. The qa agent (Agent tool, subagent_type "qa"), once, at the end, after code-review is clean: not after each fix. Give it a short brief: the changed files, the points or acceptance criteria, and what to check. Tell it that the dev servers on localhost:3000 and :5173 run the user's main checkout, not this worktree. For a frontend change it starts this worktree's own Vite with one command, node "${path.join(root, 'scripts', 'qa-worktree.mjs').split(path.sep).join('/')}" start <this worktree's path>, which prints the port and the Playwright route that sends the app's :5173 requests there (no route = the BEFORE pass), and stops it afterwards with the same command and stop. Its saved "Worktree A/B UI pass" memory covers the rest; it should not build its own setup. For a small frontend-only change that a unit test covers (the test fails on the old code and passes on the fix), tell it to run lint, the relevant tests and the tiers that need no browser, and to skip the browser pass; run the browser pass when the ticket is about what the screen shows or does and no test covers it. When QA fails, fix it and run code-review and qa again, because the fix is new code. A failure your change did not cause (the unchanged code fails the same way) is pre-existing: show the proof and do not fix it. QA that could not run (no dev server, no database) is blocked, never passed.
   Only source files in this worktree count as code changes: tests, docs and files elsewhere (scratch scripts, screenshots) do not. At most ${cfg.maxRounds} rounds of fix, review and QA. Then stop with status blocked: what still fails and what you tried.
 - Sub-agents here run on Sonnet. There are no claude.ai connectors in this session: read Jira with jira_issue, and open a Figma link in the user's Chrome (Claude in Chrome) to look at a design.
@@ -228,7 +229,7 @@ export async function onReport (chat, a) { // the builder's report_result (expor
 }
 
 agent.registerKind('task', {
-  note: () => TASK_NOTE + L.textFor('builder'),
+  note: () => TASK_NOTE + L.textFor('builder', { limit: 10, repoWide: true }),
   quiet: true, // tasks.js sends its own notifications
   noPosting: true,
   noCommits: true,
@@ -320,12 +321,14 @@ const PRIORITY = { Highest: 0, High: 1, Medium: 2, Low: 3, Lowest: 4 }
 // Jira priority; the oldest first among equals
 const rank = t => (t.kind === 'pr-comments' ? 0 : 1e7) + (t.planOrder != null ? t.planOrder : 500) * 1e4 + (t.auto ? 0 : 1e3) + (PRIORITY[t.ticketInfo?.priority] ?? 2) * 10
 let pumpTimer
+// the queued tasks in the order they will run
+const queueOrder = () => st.tasks.filter(t => t.status === 'queued').sort((a, b) => rank(a) - rank(b) || (a.queuedAt || 0) - (b.queuedAt || 0))
 
 function pump () {
   clearTimeout(pumpTimer)
   if (!cfg.enabled) return
   const running = st.tasks.filter(t => t.status === 'running')
-  const queued = st.tasks.filter(t => t.status === 'queued').sort((a, b) => rank(a) - rank(b) || (a.queuedAt || 0) - (b.queuedAt || 0))
+  const queued = queueOrder()
   let later = false
   for (const t of queued) {
     let wait = ''
@@ -342,7 +345,7 @@ function pump () {
     running.push(t)
     launch(t)
   }
-  if (later) pumpTimer = setTimeout(pump, 60e3)
+  if (later) pumpTimer = setTimeout(pump, 60e3).unref() // the web server keeps the process alive, not this
 }
 
 function ticketBranch (key, info = {}) {
@@ -352,6 +355,7 @@ function ticketBranch (key, info = {}) {
 
 async function launch (t) {
   t.status = 'running'
+  t.firstStartedAt ||= Date.now() // for the daily report: start to first commit
   t.note = ''
   t.startedAt = Date.now()
   t.round = (t.round || 0) + 1
@@ -427,7 +431,7 @@ agent.hooks.on('turn_end', ({ chatId, ok, text: last, stopped }) => {
         Object.assign(t, { notBefore: Date.now() + 10e3, note: `Switched the Claude account to ${to}; carrying on.` })
         log(t, `Switched the Claude account to ${to}`)
         changed()
-        setTimeout(pump, 11e3)
+        setTimeout(pump, 11e3).unref()
       })
     } else if (!ok) {
       Object.assign(t, { status: 'failed', error: (last || 'The builder stopped').slice(0, 500), finishedAt: Date.now() })
@@ -902,3 +906,35 @@ export function startTasks () {
 export const activeFor = ({ pr, branch, ticket } = {}) => st.tasks.find(t => LIVE.includes(t.status) && t.status !== 'offered' &&
   ((pr && t.pr === pr) || (branch && t.branch === branch) || (ticket && t.ticket === String(ticket).toUpperCase())))
 export const pollNow = () => pollJira().then(status)
+
+// The day in numbers, to tune the flow from evidence: each task's cost (its chat's total so far), review and QA rounds,
+// and minutes from its first start to its first commit; the Brain's and the learner's cost; the rest of Agent Hub.
+export function report (date = new Date().toLocaleDateString('en-CA')) {
+  const on = ts => !!ts && new Date(ts).toLocaleDateString('en-CA') === date
+  const chats = agent.listChats()
+  const money = n => Math.round((n || 0) * 100) / 100
+  const sum = list => money(list.reduce((n, c) => n + (c.costUsd || 0), 0))
+  const rows = st.tasks.filter(t => (t.log || []).some(l => on(l.at))).map(t => {
+    const shipAt = t.commits?.[0]?.at
+    return {
+      id: t.id, title: t.title, status: t.status, planOrder: t.planOrder ?? null,
+      costUsd: money(agent.getChat(t.chatId)?.costUsd || t.costUsd),
+      reviewRounds: t.reviewRounds || 0, qaRuns: t.qaRuns || 0,
+      minutesToCommit: shipAt && t.firstStartedAt ? Math.round((shipAt - t.firstStartedAt) / 60e3) : null
+    }
+  })
+  const brain = chats.filter(c => c.kind === 'brain' && c.meta?.dayId === date)
+  const learner = chats.filter(c => c.kind === 'brain-learner' && on(c.createdAt))
+  const yours = chats.filter(c => !c.kind && on(c.createdAt))
+  return {
+    date,
+    tasks: rows,
+    totals: {
+      tasks: money(rows.reduce((n, r) => n + r.costUsd, 0)),
+      brain: sum(brain), brainSessions: brain.length,
+      learner: sum(learner), learnerRuns: learner.length,
+      yourChats: sum(yours),
+      agentHub: money(load('usage.json', {})[date]) // everything Agent Hub ran that day
+    }
+  }
+}
