@@ -1,0 +1,239 @@
+<template>
+  <div class="ah-toolbar q-px-md q-py-sm ah-task">
+    <div class="row items-center no-wrap q-gutter-x-sm">
+      <span class="ah-pill is-small" :class="t.working ? 'is-live' : pill.cls">{{ t.working ? (t.phaseLabel || 'Working') : pill.label }}<template v-if="t.working && t.phaseAt"> · {{ mins(t.phaseAt) }}</template></span>
+      <div class="col ellipsis text-body2 text-weight-medium" style="min-width: 0">{{ headline }}</div>
+      <span v-if="t.costUsd" class="text-caption text-muted">${{ t.costUsd.toFixed(2) }}</span>
+      <a v-if="t.prUrl" :href="t.prUrl" target="_blank" class="text-caption">PR #{{ t.pr }}</a>
+      <q-btn flat round dense size="sm" :icon="open ? 'expand_less' : 'expand_more'" :aria-label="open ? 'Hide details' : 'Show details'" @click="open = !open" />
+    </div>
+    <div class="text-caption text-muted q-mt-xs" style="overflow-wrap: anywhere">{{ checks }}</div>
+    <div v-if="t.note && ['queued', 'offered'].includes(t.status)" class="text-caption q-mt-xs">{{ t.note }}</div>
+    <div v-if="t.prState" class="text-caption q-mt-xs text-positive">PR {{ t.prState.toLowerCase() }}<template v-if="t.worktreeRemoved"> · worktree removed</template></div>
+
+    <div v-if="open" class="q-mt-sm column q-gutter-y-sm ah-scrollbox" style="max-height: 46vh">
+      <div v-if="t.brief" class="text-caption"><b>Brain's note:</b> {{ t.brief }}</div>
+      <div v-if="r?.summary" class="text-body2">{{ r.summary }}</div>
+      <div v-if="r?.question && t.status === 'question'" class="ah-alert is-warn" style="white-space: pre-wrap">{{ r.question }}</div>
+      <div v-if="t.error" class="ah-alert is-error">{{ t.error }}</div>
+
+      <div v-if="r?.points?.length" class="column q-gutter-y-xs">
+        <div v-for="(p, i) in r.points" :key="i" class="column">
+          <div class="row no-wrap q-gutter-x-sm items-start">
+            <span class="ah-pill is-small" :class="VERDICT[p.verdict]?.cls" style="flex: none">{{ VERDICT[p.verdict]?.label || p.verdict }}</span>
+            <div class="col text-body2" style="min-width: 0; overflow-wrap: anywhere"><b>{{ p.point }}</b> <span class="text-muted">· {{ p.note }}</span></div>
+          </div>
+          <div v-if="p.verdict === 'your-call' && !t.working" class="row q-gutter-xs q-mt-xs q-pl-md">
+            <q-btn v-for="(o, j) in p.options || []" :key="j" outline rounded dense no-caps size="sm" color="primary" class="q-px-sm" :label="o" :disable="!!busy" @click="answer(p, o)" />
+            <q-btn flat dense no-caps size="sm" class="ah-ghost" icon="edit" label="Answer…" :disable="!!busy" @click="answer(p)" />
+          </div>
+        </div>
+      </div>
+
+      <div v-if="r?.review || r?.qa" class="text-caption column q-gutter-y-xs">
+        <div v-if="r.review"><b>code-review:</b> {{ r.review.summary }}</div>
+        <div v-if="r.qa"><b>QA ({{ r.qa.status }}):</b> {{ r.qa.summary }}</div>
+      </div>
+
+      <div v-if="r?.files?.length" class="text-caption" style="overflow-wrap: anywhere">
+        <b>Files to commit:</b> {{ r.files.join(', ') }}
+        <div v-if="r.unlisted?.length" class="text-warning">Also changed, not committed: {{ r.unlisted.join(', ') }}</div>
+      </div>
+      <div v-if="r?.commitMessage" class="text-caption ah-mono">{{ r.commitMessage }}</div>
+
+      <div v-if="replies.length" class="column q-gutter-y-xs">
+        <div class="text-caption text-weight-medium">Reply drafts</div>
+        <div v-for="x in replies" :key="x.id" class="column">
+          <q-input v-if="editing && !x.postedAt" v-model="edits[x.id]" type="textarea" autogrow outlined dense :input-style="{ maxHeight: '30vh' }" />
+          <div v-else class="ah-draft text-body2">{{ x.sent || x.text }}</div>
+          <div class="text-caption text-muted">{{ x.commentId ? `Reply to comment ${x.commentId}` : 'General comment on the PR' }}<template v-if="x.postedAt"> · posted <a v-if="x.url" :href="x.url" target="_blank">open</a></template></div>
+        </div>
+      </div>
+
+      <div v-if="t.log?.length" class="text-caption text-muted column">
+        <div v-for="(l, i) in t.log.slice(-6)" :key="i">{{ time(l.at) }} · {{ l.text }}</div>
+      </div>
+    </div>
+
+    <div class="row q-gutter-sm q-mt-sm items-center">
+      <q-btn flat dense no-caps class="ah-ghost" icon="difference" label="Changes" :disable="!!t.worktreeRemoved" @click="emit('diff')" />
+      <q-btn v-if="steps.length" unelevated rounded no-caps :color="shipColor" icon="rocket_launch" label="Ship" :loading="busy === 'ship'" :disable="t.working" @click="ship" />
+      <q-btn v-if="waitingReplies.length && !editing" flat dense no-caps class="ah-ghost" icon="edit" label="Edit replies" @click="startEdit" />
+      <q-btn v-else-if="editing" flat dense no-caps class="ah-ghost" label="Done editing" @click="editing = false" />
+      <q-btn v-if="t.canTellTeam" unelevated rounded no-caps color="primary" icon="campaign" label="Tell the team" :loading="busy === 'team'" @click="tellTeam" />
+      <q-btn v-if="t.kind === 'ticket' && t.mode === 'investigate' && t.status === 'ready'" unelevated rounded no-caps color="primary" icon="build" label="Start fixing" :loading="busy === 'start'" @click="act('start', 'start', { mode: 'build' })" />
+      <q-btn v-if="t.status === 'failed'" flat dense no-caps class="ah-ghost" icon="replay" label="Try again" :loading="busy === 'start'" @click="act('start', 'start')" />
+      <q-btn v-if="t.prState && !t.worktreeRemoved" flat dense no-caps class="ah-ghost" icon="delete_sweep" label="Remove worktree" :loading="busy === 'rm'" @click="removeWorktree" />
+      <q-space />
+      <q-btn flat round dense size="sm" icon="more_horiz" class="ah-ghost" aria-label="More actions">
+        <q-menu auto-close>
+          <q-list dense style="min-width: 200px">
+            <q-item v-if="canCommit" clickable :disable="t.working" @click="commit"><q-item-section>Commit & push only</q-item-section></q-item>
+            <q-item v-if="waitingReplies.length" clickable :disable="t.working" @click="postReplies"><q-item-section>Post replies only</q-item-section></q-item>
+            <q-item v-if="t.kind === 'ticket' && t.commits?.length && !t.pr" clickable :disable="t.working" @click="openPr"><q-item-section>Open PR only</q-item-section></q-item>
+            <q-item v-if="!['closed', 'running'].includes(t.status) && !t.working" clickable class="text-negative" @click="close"><q-item-section>Close task</q-item-section></q-item>
+          </q-list>
+        </q-menu>
+      </q-btn>
+    </div>
+    <div v-if="!t.gate.ok && r?.files?.length && !t.gate.done" class="text-caption q-mt-xs" :class="t.gate.force ? 'text-warning' : 'text-muted'">Commit & push: {{ t.gate.why }}</div>
+  </div>
+</template>
+
+<script setup>
+import { useQuasar } from 'quasar'
+import { computed, reactive, ref, watch } from 'vue'
+import { TASK_STATUS, api, now } from '../store.js'
+
+const props = defineProps({ task: { type: Object, required: true } })
+const emit = defineEmits(['diff'])
+const $q = useQuasar()
+const t = computed(() => props.task)
+const r = computed(() => t.value.result)
+const open = ref(['ready', 'question', 'blocked', 'failed'].includes(props.task.status))
+watch(() => t.value.status, s => { if (['ready', 'question', 'blocked', 'failed'].includes(s)) open.value = true })
+const busy = ref('')
+const editing = ref(false)
+const edits = reactive({})
+
+const VERDICT = {
+  fixed: { label: 'Fixed', cls: 'is-live' },
+  done: { label: 'Done', cls: 'is-live' },
+  'already-fixed': { label: 'Already fixed', cls: '' },
+  'not-an-issue': { label: 'Not an issue', cls: 'is-info' },
+  'your-call': { label: 'Your call', cls: 'is-warn' },
+  finding: { label: 'Finding', cls: 'is-info' },
+  'pre-existing': { label: 'Pre-existing', cls: '' }
+}
+const pill = computed(() => TASK_STATUS[t.value.status] || { label: t.value.status, cls: '' })
+const headline = computed(() => t.value.kind === 'pr-comments'
+  ? `${t.value.comments} review comment${t.value.comments === 1 ? '' : 's'} on PR #${t.value.pr}`
+  : t.value.kind === 'pr-work' ? `PR #${t.value.pr} · ${t.value.branch}`
+    : `${t.value.ticket}${t.value.mode === 'investigate' ? ' · investigate' : ''} · ${t.value.branch || 'branch not made yet'}`)
+const replies = computed(() => r.value?.replies || [])
+const waitingReplies = computed(() => replies.value.filter(x => !x.postedAt))
+const canCommit = computed(() => r.value?.files?.length && !r.value.committed && (t.value.gate.ok || t.value.gate.force))
+// what Ship does, in order (the server does the same)
+const steps = computed(() => [
+  canCommit.value && `commit ${r.value.files.length} file${r.value.files.length === 1 ? '' : 's'} and push to ${t.value.branch}`,
+  waitingReplies.value.length && `post ${waitingReplies.value.length === 1 ? 'the reply' : `${waitingReplies.value.length} replies`} on PR #${t.value.pr}`,
+  t.value.kind === 'ticket' && !t.value.pr && t.value.mode !== 'investigate' && (t.value.commits?.length || canCommit.value) && `open a PR from ${t.value.branch} into develop`
+].filter(Boolean))
+const shipColor = computed(() => !canCommit.value || t.value.gate.ok ? 'primary' : 'warning')
+const mins = ts => { const m = Math.max(0, Math.round((now.value - ts) / 60e3)); return m < 1 ? 'now' : `${m} min` }
+const checks = computed(() => {
+  const x = r.value
+  if (!x) return t.value.working || t.value.status === 'running' ? 'The builder is working: checking each point, fixing, then code-review and QA. Nothing is committed.' : 'No report yet.'
+  const parts = []
+  if (x.review) parts.push(`code-review: ${x.review.ran ? 'ran' : 'not run'}`)
+  parts.push(`QA: ${x.qa?.status || 'not run'}`)
+  if (x.files?.length) parts.push(`${x.files.length} file${x.files.length === 1 ? '' : 's'}, +${x.size?.added || 0} −${x.size?.removed || 0}`)
+  parts.push(x.committed ? `committed ${x.committed}` : x.files?.length ? 'not committed' : 'no code change')
+  if (replies.value.length) parts.push(`${replies.value.length - waitingReplies.value.length} of ${replies.value.length} replies posted`)
+  return parts.join(' · ')
+})
+const time = ts => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const fail = e => $q.notify({ type: 'negative', message: e.message, timeout: 8000 })
+const done = m => m && $q.notify({ type: 'positive', message: m })
+
+async function act (what, path, body = {}) {
+  busy.value = what
+  try {
+    const out = await api(`/api/tasks/${t.value.id}/${path}`, { method: 'POST', body })
+    done(out?.message)
+  } catch (e) { fail(e) } finally { busy.value = '' }
+}
+
+// a "your call" point answered with a tap (or typed): it goes to the builder as a message in this chat
+function answer (p, option) {
+  const say = text => {
+    busy.value = 'answer'
+    api(`/api/chats/${t.value.chatId}/messages`, { method: 'POST', body: { text: `On "${p.point}": ${text}` } }).catch(fail).finally(() => { busy.value = '' })
+  }
+  if (option) return say(option)
+  $q.dialog({ title: p.point, message: p.note, prompt: { model: '', type: 'textarea', outlined: true, dense: true }, cancel: { flat: true, noCaps: true }, ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Send to the builder' } })
+    .onOk(text => { if (String(text || '').trim()) say(String(text).trim()) })
+}
+
+function ship () {
+  const g = t.value.gate
+  const warn = canCommit.value && !g.ok
+  $q.dialog({
+    title: 'Ship',
+    message: `${warn ? `Not checked: ${g.why}.\n\n` : ''}In order:\n${steps.value.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n\nNew commits on the branch are merged in first; it never force-pushes. It stops at the first step that fails.`,
+    style: 'white-space: pre-wrap',
+    cancel: { flat: true, noCaps: true },
+    ok: { unelevated: true, noCaps: true, color: warn ? 'warning' : 'primary', label: warn ? 'Ship anyway' : 'Ship' }
+  }).onOk(() => act('ship', 'ship', { force: warn }))
+}
+
+function commit () {
+  const g = t.value.gate
+  $q.dialog({
+    title: 'Commit & push',
+    message: `${g.ok ? '' : `Not checked: ${g.why}.\n\n`}Commits ${r.value.files.length} file${r.value.files.length === 1 ? '' : 's'} with this message and pushes to ${t.value.branch}. New commits on that branch are merged in first; it never force-pushes.`,
+    style: 'white-space: pre-wrap',
+    prompt: { model: r.value.commitMessage || '', type: 'text', outlined: true, dense: true },
+    cancel: { flat: true, noCaps: true },
+    ok: { unelevated: true, noCaps: true, color: g.ok ? 'primary' : 'warning', label: g.ok ? 'Commit & push' : 'Commit & push anyway' }
+  }).onOk(message => act('commit', 'commit', { message: String(message || '').trim(), force: !g.ok }))
+}
+
+function startEdit () {
+  for (const x of waitingReplies.value) edits[x.id] = x.text
+  editing.value = true
+}
+
+function postReplies () {
+  const list = waitingReplies.value.map(x => ({ id: x.id, text: editing.value ? edits[x.id] ?? x.text : x.text }))
+  const sha = r.value.committed
+  $q.dialog({
+    title: `Post ${list.length === 1 ? 'reply' : `${list.length} replies`} on PR #${t.value.pr}`,
+    message: list.map(x => x.text.replaceAll('{commit}', sha || '{commit}')).join('\n\n———\n\n'),
+    style: 'white-space: pre-wrap',
+    cancel: { flat: true, noCaps: true },
+    ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Post' }
+  }).onOk(async () => {
+    await act('reply', 'reply', { replies: list })
+    editing.value = false
+  })
+}
+
+function openPr () {
+  $q.dialog({
+    title: 'Open PR into develop',
+    message: `From ${t.value.branch}, with the team's default reviewers.`,
+    prompt: { model: r.value?.prTitle || t.value.commits?.at(-1)?.message || '', type: 'text', outlined: true, dense: true },
+    cancel: { flat: true, noCaps: true },
+    ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Open PR' }
+  }).onOk(title => act('pr', 'pr', { title: String(title || '').trim() }))
+}
+
+function tellTeam () {
+  $q.dialog({
+    title: 'Tell the team',
+    message: 'Posted to the team\'s Google Chat space:',
+    prompt: { model: `📦 New PR for review\n\n${t.value.prTitle || t.value.title}\n${t.value.prUrl}`, type: 'textarea', outlined: true, dense: true },
+    cancel: { flat: true, noCaps: true },
+    ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Post' }
+  }).onOk(text => act('team', 'team', { text: String(text || '').trim() }))
+}
+
+function removeWorktree () {
+  $q.dialog({
+    title: 'Remove the worktree?',
+    message: 'Its folder is deleted; the chat stays readable. Refused if anything uncommitted would be lost.',
+    cancel: { flat: true, noCaps: true },
+    ok: { flat: true, noCaps: true, color: 'negative', label: 'Remove' }
+  }).onOk(() => act('rm', 'remove-worktree'))
+}
+
+function close () {
+  $q.dialog({
+    title: 'Close this task?',
+    message: 'The chat and its worktree stay; nothing is committed or posted. New comments on the same PR start a new task.',
+    cancel: { flat: true, noCaps: true },
+    ok: { flat: true, noCaps: true, color: 'negative', label: 'Close task' }
+  }).onOk(() => act('close', 'close'))
+}
+</script>

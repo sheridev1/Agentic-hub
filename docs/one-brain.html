@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Hub One Brain</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: a reading column for the plan, widening to a 4-up grid for the phone screens; Agent Hub's own indigo palette so the mockups match the app */
+:root {
+  --bg: #f4f5fa; --surface: #ffffff; --surface-2: #eceef5; --border: #dfe2ec;
+  --fg: #151927; --muted: #5b6276; --accent: #4f46e5; --accent-soft: #ebe9fd; --on-accent: #ffffff;
+  --read: #0f6fb5; --read-soft: #e2f0fa; --check: #15803d; --check-soft: #e1f4e7;
+  --build: #b45309; --build-soft: #fbefd9; --bad: #b91c1c; --bad-soft: #fde5e5;
+  --frame: #1a1d29; --you: #7c3aed; --you-soft: #f1e9fe;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --radius: 14px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1115; --surface: #171a21; --surface-2: #1f232d; --border: #2b303c;
+  --fg: #e8eaf1; --muted: #9ba2b4; --accent: #8f89ff; --accent-soft: #26244a; --on-accent: #0f1115;
+  --read: #7cc4f5; --read-soft: #122a3b; --check: #86efac; --check-soft: #12301e;
+  --build: #fcd34d; --build-soft: #382a0c; --bad: #fca5a5; --bad-soft: #3a1515;
+  --frame: #050608; --you: #c4a5ff; --you-soft: #2a1f45; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1115; --surface: #171a21; --surface-2: #1f232d; --border: #2b303c;
+  --fg: #e8eaf1; --muted: #9ba2b4; --accent: #8f89ff; --accent-soft: #26244a; --on-accent: #0f1115;
+  --read: #7cc4f5; --read-soft: #122a3b; --check: #86efac; --check-soft: #12301e;
+  --build: #fcd34d; --build-soft: #382a0c; --bad: #fca5a5; --bad-soft: #3a1515;
+  --frame: #050608; --you: #c4a5ff; --you-soft: #2a1f45; color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 64px; }
+a { color: var(--accent); }
+.wrap { max-width: 1120px; margin: 0 auto; }
+.col { max-width: 760px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(30px, 5vw, 44px); letter-spacing: -0.02em; }
+h2 { font-size: 24px; letter-spacing: -0.01em; }
+h3 { font-size: 16px; }
+p { margin: 0; }
+.eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 17px; color: var(--muted); max-width: 62ch; }
+section { display: flex; flex-direction: column; gap: 16px; padding-top: 48px; }
+header.top { display: flex; flex-direction: column; gap: 14px; padding-top: 40px; }
+
+/* rules */
+.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.rule { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rule b { font-family: var(--font-display); font-size: 17px; }
+.rule span { color: var(--muted); font-size: 14px; }
+.rule .k { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; font-size: 15px; }
+
+/* role tags */
+.tag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.t-read { background: var(--read-soft); color: var(--read); }
+.t-check { background: var(--check-soft); color: var(--check); }
+.t-brain { background: var(--accent-soft); color: var(--accent); }
+.t-build { background: var(--build-soft); color: var(--build); }
+.t-you { background: var(--you-soft); color: var(--you); }
+.t-bad { background: var(--bad-soft); color: var(--bad); }
+
+/* flow diagram */
+.flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1.15fr auto 1fr; align-items: stretch; gap: 8px; }
+.lane { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lane.brain { border: 2px solid var(--accent); }
+.lane h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.lane ul { margin: 0; padding-left: 18px; font-size: 13.5px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+.lane .model { font-size: 12px; color: var(--muted); }
+.arrow { display: grid; place-items: center; color: var(--muted); font-size: 22px; }
+.youbar { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.youbar div { background: var(--you-soft); color: var(--fg); border-radius: var(--radius); padding: 12px 14px; font-size: 14px; }
+.youbar b { color: var(--you); }
+@media (max-width: 820px) {
+  .flow { grid-template-columns: 1fr; }
+  .arrow { transform: rotate(90deg); height: 20px; }
+  .youbar { grid-template-columns: 1fr; }
+}
+
+/* day timeline */
+.day { display: flex; flex-direction: column; gap: 0; border-left: 2px solid var(--border); margin-left: 8px; }
+.step { position: relative; padding: 0 0 22px 22px; display: grid; grid-template-columns: 64px 1fr; gap: 12px; }
+.step::before { content: ""; position: absolute; left: -7px; top: 5px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); }
+.step .when { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 14px; color: var(--muted); padding-top: 1px; }
+.step .what { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.step .what p { color: var(--muted); font-size: 14px; }
+.step .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-weight: 600; }
+@media (max-width: 520px) { .step { grid-template-columns: 1fr; gap: 2px; } }
+
+/* cast table */
+.tablebox { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 14px; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; background: var(--surface-2); }
+tr:last-child td { border-bottom: 0; }
+td.no { color: var(--muted); }
+
+/* posting rule */
+.gate { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.gate div { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+.gate small { color: var(--muted); font-size: 12.5px; }
+.blocked { background: var(--bad-soft); color: var(--fg); border-radius: 12px; padding: 12px 14px; font-size: 14px; }
+.blocked b { color: var(--bad); }
+
+/* phones */
+.phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(262px, 1fr)); gap: 22px; align-items: start; }
+.shot { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.shot > p { font-size: 13.5px; color: var(--muted); }
+.phone { background: var(--frame); border-radius: 30px; padding: 9px; width: 100%; max-width: 330px; }
+.screen { background: var(--bg); border-radius: 22px; overflow: hidden; font-size: 12.5px; line-height: 1.45; display: flex; flex-direction: column; }
+.bar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
+.bar .ttl { font-weight: 700; font-size: 14px; flex: 1; min-width: 0; }
+.bar .sub { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+.ico { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.logo { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); flex: none; }
+.strip { background: var(--surface); border-bottom: 1px solid var(--border); padding: 6px 12px; display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
+.body { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.card h4 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; gap: 6px; }
+.row { display: flex; gap: 6px; align-items: flex-start; min-width: 0; }
+.row .txt { flex: 1; min-width: 0; }
+.ok { color: var(--check); font-weight: 700; flex: none; font-size: 12px; }
+.n { flex: none; width: 18px; height: 18px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 11px; display: grid; place-items: center; }
+.dim { color: var(--muted); }
+.key { font-size: 10.5px; font-weight: 600; padding: 0 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.btn { border-radius: 999px; padding: 4px 12px; font-weight: 600; font-size: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); }
+.btn.pri { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.ev { border-left: 3px solid var(--read); }
+.ev.g { border-left-color: var(--you); }
+.msg { background: var(--surface); border: 1px solid var(--border); border-radius: 12px 12px 12px 4px; padding: 9px 10px; display: flex; flex-direction: column; gap: 4px; }
+.msg b.who { color: var(--accent); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+.compose { margin: 2px 10px 10px; border-radius: 999px; background: var(--surface-2); padding: 7px 12px; color: var(--muted); }
+.draft { background: var(--surface-2); border-radius: 8px; padding: 7px 9px; }
+.fine { font-size: 11px; color: var(--muted); }
+.prog { height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.prog i { display: block; height: 100%; width: 60%; background: var(--build); border-radius: 999px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--check); flex: none; margin-top: 5px; }
+.dot.warn { background: var(--build); }
+.example { font-size: 12px; color: var(--muted); }
+
+/* lists for build order and calls */
+.list { display: flex; flex-direction: column; gap: 10px; }
+.item { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; }
+.item .num { font-family: var(--font-display); font-weight: 700; color: var(--accent); font-size: 18px; font-variant-numeric: tabular-nums; min-width: 22px; }
+.item p { color: var(--muted); font-size: 14px; }
+.item .def { color: var(--fg); font-weight: 600; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+@media (max-width: 820px) { .two { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: no-preference) { .lane, .rule, .phone { transition: transform .2s ease; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <span class="eyebrow">Agent Hub · plan</span>
+    <h1>One brain runs your day</h1>
+    <p class="lede">Readers fetch facts, a verifier checks them, and one brain decides what happens. Builders do only what the brain hands them. Nothing is posted anywhere until you ask for it.</p>
+  </header>
+
+  <section>
+    <div class="rules">
+      <div class="rule"><div class="k t-brain">1</div><b>One decider</b><span>Only the Brain chooses priorities, tasks and what to tell you. Every other agent fetches, checks or builds, and none of them decides.</span></div>
+      <div class="rule"><div class="k t-check">✓</div><b>Verified facts only</b><span>Every fact is re-checked at its source before the Brain uses it and again before you see it. You see each one with its link and the time it was checked.</span></div>
+      <div class="rule"><div class="k t-bad">✕</div><b>Nothing posted unless you ask</b><span>Code blocks comments, pushes, Jira changes, Chat messages and email until you tap Send or tell the Brain to do it.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <span class="eyebrow">The flow</span>
+    <h2>Who does what</h2>
+    <div class="flow" role="img" aria-label="Readers send facts to the Verifier, verified facts go to the Brain, the Brain hands tasks to Builder and Checker, results return to the Brain">
+      <div class="lane">
+        <h3>Readers <span class="tag t-read">fetch</span></h3>
+        <ul>
+          <li>Leftovers: yesterday's wrap-up, worktrees, unpushed work</li>
+          <li>PRs: comments and reviews</li>
+          <li>Pipelines and preview links</li>
+          <li>Atlassian: Jira, Confluence @mentions</li>
+          <li>Google: Chat DMs and @mentions, Calendar</li>
+        </ul>
+        <span class="model">Code + Haiku 5.5 · read only</span>
+      </div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="lane">
+        <h3>Verifier <span class="tag t-check">check</span></h3>
+        <ul>
+          <li>Re-opens each source</li>
+          <li>Marks each fact verified, stale or wrong</li>
+          <li>Drops anything without a link</li>
+          <li>Checks again before you see it</li>
+        </ul>
+        <span class="model">Sonnet 5.5 · read only</span>
+      </div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="lane brain">
+        <h3>Brain <span class="tag t-brain">decides</span></h3>
+        <ul>
+          <li>Drafts the start of day</li>
+          <li>Sets the order: Now, Next, Waiting on</li>
+          <li>Hands out one task at a time</li>
+          <li>Drafts replies; never posts them</li>
+          <li>Writes the evening wrap-up</li>
+        </ul>
+        <span class="model">Opus 5.5 · keeps the day's notebook</span>
+      </div>
+      <div class="arrow" aria-hidden="true">⇄</div>
+      <div class="lane">
+        <h3>Hands <span class="tag t-build">build</span></h3>
+        <ul>
+          <li>Builder: does exactly the task, in a worktree, and verifies before committing</li>
+          <li>Checker: pass or fail against the task's criteria</li>
+          <li>At any choice point, asks the Brain</li>
+        </ul>
+        <span class="model">Opus 5.5 builder · Sonnet 5.5 checker</span>
+      </div>
+    </div>
+    <div class="youbar">
+      <div><b>Brain → you</b>: start of day, verified facts with links, drafts waiting for Send, decisions, the 18:00 wrap-up.</div>
+      <div><b>You → Brain</b>: Go, reorder, drop, "send it", "park this", questions. Each of these is an ask.</div>
+    </div>
+  </section>
+
+  <section>
+    <span class="eyebrow">A day</span>
+    <h2>From leftovers to wrap-up</h2>
+    <div class="day">
+      <div class="step"><div class="when">08:50</div><div class="what"><div class="head"><span class="tag t-read">Readers</span> Gather leftovers and today</div><p>Leftovers: yesterday's wrap-up, unfinished worktrees, open PRs with unresolved comments, failed pipelines, expired previews. Today: Jira tickets assigned to you, QA bounces, Chat asks, meetings on your calendar.</p></div></div>
+      <div class="step"><div class="when">09:00</div><div class="what"><div class="head"><span class="tag t-check">Verifier</span> Check every fact</div><p>Is the PR still open? Is the comment still unresolved? Is the ticket still yours and not Done? Anything stale is dropped; anything unclear is marked unverified and never shown as fact.</p></div></div>
+      <div class="step"><div class="when">09:10</div><div class="what"><div class="head"><span class="tag t-brain">Brain</span> Draft the start of day</div><p>Top 3 in order with the reason and a time estimate, what needs you, extras, risks, and the free blocks between meetings. It reaches your phone as "Start of day ready".</p></div></div>
+      <div class="step"><div class="when">You</div><div class="what"><div class="head"><span class="tag t-you">You</span> Go, reorder or drop</div><p>Nothing is built until you tap Go. You can also just type: "do FM-8081 first".</p></div></div>
+      <div class="step"><div class="when">All day</div><div class="what"><div class="head"><span class="tag t-build">Hands</span> One task at a time</div><p>The Brain gives the Builder one task with acceptance criteria. The Builder works in a worktree and commits locally; then the Checker reviews. The Brain reports back, and anything that would post goes into Needs you as a draft.</p></div></div>
+      <div class="step"><div class="when">Anytime</div><div class="what"><div class="head"><span class="tag t-read">Readers</span> New things arrive</div><p>A QA bounce, a Chat ask or a new comment goes to the Verifier, then the Brain. It decides: interrupt now (only if something of yours is broken or blocking someone), queue it, or save it as an FYI.</p></div></div>
+      <div class="step"><div class="when">18:00</div><div class="what"><div class="head"><span class="tag t-brain">Brain</span> Wrap-up</div><p>Done, in progress, blocked, and promises you made. This becomes tomorrow's leftovers, which closes the loop.</p></div></div>
+    </div>
+  </section>
+
+  <section>
+    <span class="eyebrow">The screens</span>
+    <h2>Where you see it</h2>
+    <p class="example">Example data, to show the layout. These are not your real tickets or PRs.</p>
+    <div class="phones">
+
+      <div class="shot">
+        <div class="phone"><div class="screen">
+          <div class="bar"><span class="logo"></span><span class="ttl">Agent Hub<span class="sub">Today · Tue 1 Dec</span></span>
+            <svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1l-2-2z"/></svg></div>
+          <div class="body">
+            <div class="card">
+              <h4><span>Start of day</span><span class="ok">✓ checked 09:08</span></h4>
+              <div class="btns"><span class="btn pri">Go</span><span class="btn">Reorder</span></div>
+            </div>
+            <div class="card">
+              <h4>Leftovers</h4>
+              <div class="row"><span class="ok">✓</span><span class="txt"><span class="key">FM-8270</span> fix committed in its worktree, not pushed</span></div>
+              <div class="row"><span class="ok">✓</span><span class="txt">#4642 pipeline stopped yesterday 17:40</span></div>
+            </div>
+            <div class="card">
+              <h4>Top 3 today</h4>
+              <div class="row"><span class="n">1</span><span class="txt">Reply to Hassan on #6068 <span class="dim">· blocks his merge · 30 min</span></span></div>
+              <div class="row"><span class="n">2</span><span class="txt"><span class="key">FM-8081</span> QA reopened: reset-password rule <span class="dim">· 2 h</span></span></div>
+              <div class="row"><span class="n">3</span><span class="txt"><span class="key">FM-8412</span> new, High, ai-ready <span class="dim">· 3 h</span></span></div>
+            </div>
+            <div class="card">
+              <h4>Needs you <span class="tag t-you">3</span></h4>
+              <div class="row"><span class="txt">2 drafts waiting for Send · 1 push to approve</span></div>
+            </div>
+            <div class="card">
+              <h4>Extras</h4>
+              <div class="row"><span class="txt">Preview fm-5858 expired; redeploy before QA?</span></div>
+              <div class="row"><span class="txt">#3987 open for 40 days: close or rebase?</span></div>
+              <div class="row dim"><span class="txt">Meetings 11:00 and 15:00 · free blocks 09:30–11:00, 12:00–15:00</span></div>
+            </div>
+          </div>
+        </div></div>
+        <p><b>Home → Today.</b> Your morning card: leftovers, top 3, what needs you, extras. Every line was checked and links to its source.</p>
+      </div>
+
+      <div class="shot">
+        <div class="phone"><div class="screen">
+          <div class="bar"><span class="logo"></span><span class="ttl">Brain<span class="sub">Opus 5.5 · decides</span></span></div>
+          <div class="strip"><span class="tag t-brain">Now</span> #6068 fix · Builder at step 3/5 · Next: 2</div>
+          <div class="body">
+            <div class="card ev">
+              <h4><span>Atlassian · 10:42</span><span class="ok">✓ 10:43</span></h4>
+              <span><span class="key">FM-8081</span> moved Testing → In Progress by QA: "reset link accepts a weak password"</span>
+            </div>
+            <div class="msg"><b class="who">Brain</b><span>Finishing #6068 first (about 20 min left, and it blocks Hassan). FM-8081 is next; QA's note only covers reset-password.</span></div>
+            <div class="card ev g">
+              <h4><span>Google Chat · 11:05</span><span class="ok">✓ 11:05</span></h4>
+              <span>Shahzad: "can you test PR #6075 today?"</span>
+            </div>
+            <div class="msg"><b class="who">Brain</b><span>Added after FM-8081. I drafted "after 3pm" for Shahzad. It's in Needs you; it won't be sent until you tap Send.</span><div class="btns"><span class="btn">View draft</span></div></div>
+          </div>
+          <div class="compose">Tell the brain…</div>
+        </div></div>
+        <p><b>Brain chat.</b> The one voice. Verified events come in, and each decision comes with its reason. You steer it by typing here.</p>
+      </div>
+
+      <div class="shot">
+        <div class="phone"><div class="screen">
+          <div class="bar"><span class="logo"></span><span class="ttl">Needs you<span class="sub">3 waiting</span></span></div>
+          <div class="body">
+            <div class="card">
+              <h4>Reply on Bitbucket · #6068</h4>
+              <div class="draft">Switched to the existing EventIcon in 3f2a1c. Could you take another look?</div>
+              <div class="btns"><span class="btn pri">Send</span><span class="btn">Edit</span><span class="btn">Discard</span></div>
+            </div>
+            <div class="card">
+              <h4>Chat DM · to Shahzad</h4>
+              <div class="draft">I'll test #6075 after 3pm today.</div>
+              <div class="btns"><span class="btn pri">Send</span><span class="btn">Edit</span><span class="btn">Discard</span></div>
+            </div>
+            <div class="card">
+              <h4>Push · FM-8270 → its PR branch</h4>
+              <span>Verify passed: lint, Jest 412/412, Checker 4/4 criteria.</span>
+              <div class="btns"><span class="btn pri">Push</span><span class="btn">Not now</span></div>
+            </div>
+            <p class="fine">Each Send is a one-time permission for exactly this text and this target. Nothing here goes out on its own.</p>
+          </div>
+        </div></div>
+        <p><b>Needs you.</b> Every draft and push waits here, and nothing is posted until you tap it.</p>
+      </div>
+
+      <div class="shot">
+        <div class="phone"><div class="screen">
+          <div class="bar"><span class="logo"></span><span class="ttl">Team<span class="sub">who is doing what</span></span></div>
+          <div class="body">
+            <div class="card">
+              <h4>Readers</h4>
+              <div class="row"><span class="dot"></span><span class="txt">PRs · 2 min ago</span></div>
+              <div class="row"><span class="dot"></span><span class="txt">Pipelines · 1 min ago · resumed #22690</span></div>
+              <div class="row"><span class="dot warn"></span><span class="txt">Atlassian · 3 min ago · 1 new</span></div>
+              <div class="row"><span class="dot warn"></span><span class="txt">Google · 2 min ago · 1 new</span></div>
+            </div>
+            <div class="card">
+              <h4>Verifier</h4>
+              <span>41 facts checked today · 2 stale dropped · 0 unverified shown</span>
+            </div>
+            <div class="card">
+              <h4>Brain</h4>
+              <span><b>Now</b> #6068 fix</span>
+              <span><b>Next</b> FM-8081 · test #6075</span>
+              <span><b>Waiting on</b> Hassan (#6068 review) · QA (FM-8081)</span>
+            </div>
+            <div class="card">
+              <h4><span>Builder</span><span class="tag t-build">working</span></h4>
+              <span>#6068 · step 3/5 · running verify</span>
+              <div class="prog"><i></i></div>
+            </div>
+            <div class="card"><h4>Spend</h4><span>$3.10 of $25 today</span></div>
+          </div>
+        </div></div>
+        <p><b>Team.</b> One glance at every reader, the Verifier, the Brain's Now/Next/Waiting on, and the Builder's progress.</p>
+      </div>
+
+    </div>
+  </section>
+
+  <section class="col">
+    <span class="eyebrow">The cast</span>
+    <h2>Models and permissions</h2>
+    <div class="tablebox"><table>
+      <thead><tr><th>Agent</th><th>Model</th><th>Decides</th><th>Can change</th></tr></thead>
+      <tbody>
+        <tr><td><span class="tag t-read">Readers</span></td><td>Code, Haiku 5.5</td><td class="no">No</td><td class="no">Nothing</td></tr>
+        <tr><td><span class="tag t-check">Verifier</span></td><td>Sonnet 5.5</td><td class="no">No, only true or false</td><td class="no">Nothing</td></tr>
+        <tr><td><span class="tag t-brain">Brain</span></td><td>Opus 5.5</td><td><b>Yes, the only one</b></td><td>Its notebook and drafts</td></tr>
+        <tr><td><span class="tag t-build">Builder</span></td><td>Opus 5.5</td><td class="no">No, asks the Brain</td><td>Files and local commits in its worktree</td></tr>
+        <tr><td><span class="tag t-build">Checker</span></td><td>Sonnet 5.5</td><td class="no">No, only pass or fail</td><td class="no">Nothing</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="col">
+    <span class="eyebrow">The posting rule</span>
+    <h2>How anything leaves your machine</h2>
+    <div class="gate">
+      <div><b>1. Brain drafts</b><small>reply, message, push, PR or Jira change</small></div>
+      <div><b>2. You ask</b><small>tap Send, or say "send it" in the Brain chat</small></div>
+      <div><b>3. One-time permission</b><small>for exactly that text and that target; it expires</small></div>
+      <div><b>4. Posted and logged</b><small>shown in the Audit log</small></div>
+    </div>
+    <div class="blocked"><b>Blocked in code otherwise.</b> This covers Bitbucket comments and PRs, git push, Jira edits and comments, Google Chat and email. It holds even if an agent tries, or a chat message says "push this". These actions never get an "always allow" option.</div>
+  </section>
+
+  <section>
+    <div class="two">
+      <div class="list">
+        <span class="eyebrow">Build order</span>
+        <div class="item"><span class="num">1</span><div><b>Notebook and step runner</b><p>The day file and the posting gate in code.</p></div></div>
+        <div class="item"><span class="num">2</span><div><b>Readers, Verifier, Brain, Today card</b><p>A real start of day using what's already connected: PRs, pipelines, git, Jira through your connector.</p></div></div>
+        <div class="item"><span class="num">3</span><div><b>Atlassian and Google readers</b><p>Needs a read-only Jira token, and Chat and Calendar read permissions on your Google app.</p></div></div>
+        <div class="item"><span class="num">4</span><div><b>Builder, Checker, Needs you</b><p>One task at a time; drafts and pushes wait for you.</p></div></div>
+        <div class="item"><span class="num">5</span><div><b>Wrap-up, live routing, Team screen</b><p>New items during the day, and the 18:00 handoff.</p></div></div>
+      </div>
+      <div class="list">
+        <span class="eyebrow">Your calls · default in bold</span>
+        <div class="item"><span class="num">?</span><div><b>Start of day</b><p class="def">09:00, Mon–Fri</p></div></div>
+        <div class="item"><span class="num">?</span><div><b>Builders wait for your Go</b><p class="def">Yes, at least the first week</p></div></div>
+        <div class="item"><span class="num">?</span><div><b>Pipeline auto-resume</b><p>You asked for this earlier. It's the one action that happens without a new ask. <span class="def">Keep it automatic</span></p></div></div>
+        <div class="item"><span class="num">?</span><div><b>Google reader reads Gmail</b><p class="def">No, only Chat and Calendar</p></div></div>
+        <div class="item"><span class="num">?</span><div><b>Jira access</b><p class="def">Read-only token, so checks cost nothing</p></div></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+</html>

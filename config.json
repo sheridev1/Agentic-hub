@@ -1,0 +1,83 @@
+{
+  "port": 3456,
+  "host": "127.0.0.1",
+  "worktreesDir": "~/agent-worktrees",
+  "repos": [
+    { "name": "web-app", "path": "~/Projects/web-app", "remote": "origin", "baseBranch": "develop" }
+  ],
+  "models": [
+    { "value": "claude-opus-5-5", "label": "Opus 5.5" },
+    { "value": "claude-sonnet-5-5", "label": "Sonnet 5.5" },
+    { "value": "claude-haiku-5-5", "label": "Haiku 5.5" },
+    { "value": "claude-fable-5-2", "label": "Fable 5.2" }
+  ],
+  "defaults": { "model": "claude-sonnet-5-5", "permissionMode": "default", "worktree": true },
+  "limits": {
+    "maxTurnMinutes": 30,
+    "idleMinutes": 10
+  },
+  "allowedTools": [
+    "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git fetch:*)", "Bash(git pull:*)",
+    "Bash(git checkout:*)", "Bash(git switch:*)", "Bash(git branch:*)", "Bash(git merge:*)", "Bash(git rebase:*)", "Bash(git stash:*)",
+    "Bash(git add:*)", "Bash(git rev-parse:*)", "Bash(git ls-files:*)", "Bash(git blame:*)", "Bash(git worktree list:*)",
+    "Bash(npm install:*)", "Bash(npm ci:*)", "Bash(npm test:*)", "Bash(npm run:*)", "Bash(npx eslint:*)", "Bash(npx jest:*)", "Bash(npx prettier:*)",
+    "Bash(node:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(grep:*)", "Bash(rg:*)", "Bash(find:*)", "Bash(wc:*)", "Bash(sort:*)",
+    "Bash(pwd)", "Bash(echo:*)", "Bash(mkdir:*)", "Bash(cd:*)"
+  ],
+  "rules": {
+    "deny": [
+      { "tool": "^Bash$", "match": "git\\s+push\\b.*(--force|\\s-f\\b|--mirror|--delete)", "why": "Force/mirror/delete pushes are blocked from the phone" },
+      { "tool": "^Bash$", "match": "git\\s+(reset\\s+--hard|clean\\s+-[a-z]*f)", "why": "Destructive git commands are blocked from the phone" },
+      { "tool": "^Bash$", "match": "\\brm\\s+-[a-z]*r[a-z]*\\s+(/|~|\\*|\\.|[a-z]:[\\\\/]?)(\\s|$)", "why": "Recursive delete of a root, home or cwd is blocked" }
+    ],
+    "ask": [
+      { "tool": "^Bash$", "match": "git\\s+(push|commit|checkout\\s+-B|branch\\s+-D)", "why": "Git push/commit — confirm on your phone" },
+      { "tool": "^(Bash|PowerShell)$", "match": "bitbucket\\.js[\"']?\\s+(POST|PUT|DELETE)\\b", "why": "Writes to Bitbucket (comment, approve, update PR) — confirm on your phone" },
+      { "tool": "^(Bash|PowerShell)$", "match": "git\\s+credential\\s+(fill|get)|(curl|wget|iwr|Invoke-WebRequest|Invoke-RestMethod)\\b.*api\\.bitbucket\\.org", "why": "Reads your Bitbucket login or calls the API directly — the bitbucket.js helper is the approved route" },
+      { "tool": "^mcp__.*prod", "match": "", "why": "Production database write — confirm on your phone (plain SELECT reads run without asking)" },
+      { "tool": "^mcp__.*(create|edit|transition|add|update|delete|send|comment|worklog)", "match": "", "why": "Writes to an external service — confirm on your phone" }
+    ]
+  },
+  "quickActions": [
+    { "label": "Work my next ticket", "icon": "rocket_launch", "prompt": "/sheriAgent", "permissionMode": "default", "worktree": true },
+    { "label": "My open Jira tickets", "icon": "assignment", "prompt": "List the Jira tickets assigned to me that are not Done, grouped by status, with one line each.", "permissionMode": "plan", "worktree": false, "model": "claude-haiku-5-5" },
+    { "label": "Review my open PRs", "icon": "rate_review", "prompt": "Using the Bitbucket helper from your instructions, find my open pull requests and summarise any unresolved review comments, one section per PR.", "permissionMode": "plan", "worktree": false },
+    { "label": "What changed on develop", "icon": "history", "prompt": "Fetch origin and summarise the commits that landed on develop in the last 24 hours, grouped by ticket.", "permissionMode": "plan", "worktree": false, "model": "claude-haiku-5-5" }
+  ],
+  "schedules": [],
+  "prWatch": { "repo": "web-app", "intervalMinutes": 5, "roles": ["author"], "model": "claude-sonnet-5-5" },
+  "pipelineWatch": { "repo": "web-app", "intervalMinutes": 3, "roles": ["author"], "model": "claude-haiku-5-5", "autoResume": true, "previewUrl": "https://{ticket}.preview.fams.dev", "stuckMinutes": 45 },
+  "ppl": { "path": "C:/Users/sheri/Projects/ppl-mcp/index.js", "location": "2" },
+  "chrome": {
+    "enabled": true,
+    "kinds": ["brain-builder", "brain-qa", "chat", "task"],
+    "interactiveHosts": ["*.preview.fams.dev", "ms-fams-demo-environment-design-master.vercel.app", "localhost", "127.0.0.1"]
+  },
+  "tasks": {
+    "enabled": true,
+    "slots": 2,
+    "minFreeGb": 3,
+    "model": "claude-opus-5-5",
+    "prComments": true,
+    "aiReady": true,
+    "jiraEveryMinutes": 5,
+    "maxRounds": 3,
+    "subagentModel": "sonnet",
+    "mcp": ["staging", "postgres", "postgres_fams_prod", "postgres_tadweer", "postgres_iwmp", "postgres_iwmp_prod", "playwright"],
+    "prReviewers": ["{4536941c-5738-4173-b901-610dd0fcbdd1}", "{7b38cc6f-77a6-4a2a-942d-6cdc95112cd0}"]
+  },
+  "jira": { "site": "https://fams.atlassian.net", "cloudId": "ad2b95bc-f674-4bf7-b72f-e284c7f50923", "accountId": "712020:3da0f8d2-0775-4fb0-915b-b9c60f4da372", "name": "Muhammad Sheheryar" },
+  "brain": {
+    "repo": "web-app",
+    "models": { "brain": "claude-opus-5-5", "builder": "claude-opus-5-5", "verifier": "claude-sonnet-5-5", "checker": "claude-sonnet-5-5", "reader": "claude-haiku-5-5", "qa": "claude-opus-5-5", "learner": "claude-opus-5-5" },
+    "learn": true,
+    "previewChecks": { "enabled": false, "maxPerDay": 4 },
+    "wrapUpAt": "18:30",
+    "brainTurnsPerSession": 1,
+    "newDayAfterHours": 3,
+    "jira": true,
+    "google": true,
+    "maxTasksPerDay": 6,
+    "eventDelaySeconds": 90
+  }
+}
