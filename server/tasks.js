@@ -861,6 +861,30 @@ export function dismiss (id) {
   return view(t)
 }
 
+// Complete: the user says this task is finished as it stands (say a reply was answered on Bitbucket by hand, or a
+// question needs nothing more). Nothing is committed or posted; what is still waiting is left as it is and named.
+// New review comments on its PR still come back into the same chat, as for any done task.
+export const COMPLETABLE = ['ready', 'question', 'blocked', 'failed']
+export function complete (id) {
+  const t = must(id)
+  if (t.status === 'running' || busyChat(t)) throw http(409, 'The builder is still working. Wait for it to finish, or stop it first.')
+  if (t.acting) throw http(409, `Already busy: ${t.acting}`)
+  if (!COMPLETABLE.includes(t.status)) throw http(409, `This task is ${t.status}`)
+  const r = t.result || {}
+  const left = [
+    r.files?.length && !r.committed && `${r.files.length} file${r.files.length === 1 ? '' : 's'} not committed`,
+    (r.replies || []).some(x => !x.postedAt) && `${r.replies.filter(x => !x.postedAt).length} reply draft(s) not posted`,
+    t.kind === 'ticket' && t.mode !== 'investigate' && !t.pr && t.commits?.length && 'no PR opened'
+  ].filter(Boolean)
+  Object.assign(t, { status: 'done', doneAt: Date.now(), completedByUser: true })
+  const line = `You marked it complete${left.length ? ` (left as it was: ${left.join(', ')})` : ''}`
+  log(t, line)
+  if (t.chatId && agent.getChat(t.chatId)) agent.noteForNextTurn(t.chatId, `the user marked this task complete${left.length ? `, leaving ${left.join(', ')}` : ''}. Treat it as finished unless new review comments or the user bring it back.`)
+  changed()
+  pump()
+  return line
+}
+
 // Typed in a task's chat: "commit and push", "post the reply", "open the PR" (and "commit and push anyway" to commit
 // without the review or QA that is missing). Anything else goes to the builder as usual. Returns true when handled.
 const COMMANDS = [
@@ -869,7 +893,8 @@ const COMMANDS = [
   { act: ['reply'], re: /^(please\s+)?(post|send)\s+(the\s+|my\s+)?(reply|replies|comments?)(\s+now)?(\s+please)?[\s.!]*$/i },
   { act: ['pr'], re: /^(please\s+)?(open|create|raise)\s+(the\s+|a\s+)?(pr|pull\s+request)(\s+now)?(\s+please)?[\s.!]*$/i },
   { act: ['ship'], re: /^(please\s+)?ship(\s+it)?(\s+now)?(\s+anyway)?(\s+please)?[\s.!]*$/i },
-  { act: ['team'], re: /^(please\s+)?(tell|notify|ping)\s+the\s+team(\s+now)?(\s+please)?[\s.!]*$/i }
+  { act: ['team'], re: /^(please\s+)?(tell|notify|ping)\s+the\s+team(\s+now)?(\s+please)?[\s.!]*$/i },
+  { act: ['complete'], re: /^(please\s+)?(mark\s+(it|this|the\s+task|the\s+chat)\s+(as\s+)?(done|complete[d]?|finished)|complete\s+(it|this|the\s+task|the\s+chat))(\s+please)?[\s.!]*$/i }
 ]
 export const parseCommand = said => COMMANDS.find(x => x.re.test(String(said).trim()))?.act || null
 export async function command (chatId, said) {
@@ -886,6 +911,7 @@ export async function command (chatId, said) {
       if (act === 'pr') out.push(await openPr(t.id))
       if (act === 'ship') out.push(await ship(t.id, { force: /anyway/i.test(said) }))
       if (act === 'team') out.push(await tellTeam(t.id))
+      if (act === 'complete') out.push(complete(t.id))
     }
     agent.postItem(chatId, `**Agent Hub** · ${out.join('. ')}.`)
   } catch (e) {

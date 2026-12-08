@@ -179,6 +179,7 @@ app.get('/api/tasks/report', wrap(req => tasks.report(req.query.date && /^\d{4}-
 app.post('/api/tasks/poll', wrap(() => tasks.pollNow()))
 app.post('/api/tasks/:id/start', wrap(req => tasks.start(taskId(req), { mode: req.body?.mode === 'investigate' ? 'investigate' : 'build' })))
 app.post('/api/tasks/:id/close', wrap(req => tasks.dismiss(taskId(req))))
+app.post('/api/tasks/:id/complete', wrap(req => ({ message: tasks.complete(taskId(req)) })))
 app.post('/api/tasks/:id/commit', wrap(async req => ({ message: await tasks.commitPush(taskId(req), { message: opt(req.body?.message, 2000, 'message'), force: req.body?.force === true }) })))
 app.post('/api/tasks/:id/reply', wrap(async req => {
   const replies = req.body?.replies === undefined ? undefined

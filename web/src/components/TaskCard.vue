@@ -65,6 +65,7 @@
       <q-btn v-if="t.status === 'failed'" flat dense no-caps class="ah-ghost" icon="replay" label="Try again" :loading="busy === 'start'" @click="act('start', 'start')" />
       <q-btn v-if="t.prState && !t.worktreeRemoved" flat dense no-caps class="ah-ghost" icon="delete_sweep" label="Remove worktree" :loading="busy === 'rm'" @click="removeWorktree" />
       <q-space />
+      <q-btn v-if="canComplete" flat dense no-caps color="positive" icon="task_alt" label="Complete" :loading="busy === 'complete'" :disable="!!busy || !!t.acting" @click="complete" />
       <q-btn flat round dense size="sm" icon="more_horiz" class="ah-ghost" aria-label="More actions">
         <q-menu auto-close>
           <q-list dense style="min-width: 200px">
@@ -118,6 +119,13 @@ const steps = computed(() => [
   canCommit.value && `commit ${r.value.files.length} file${r.value.files.length === 1 ? '' : 's'} and push to ${t.value.branch}`,
   waitingReplies.value.length && `post ${waitingReplies.value.length === 1 ? 'the reply' : `${waitingReplies.value.length} replies`} on PR #${t.value.pr}`,
   t.value.kind === 'ticket' && !t.value.pr && t.value.mode !== 'investigate' && (t.value.commits?.length || canCommit.value) && `open a PR from ${t.value.branch} into develop`
+].filter(Boolean))
+const canComplete = computed(() => ['ready', 'question', 'blocked', 'failed'].includes(t.value.status) && !t.value.working)
+// what is still waiting, named in the Complete dialog (the server names the same in the task's log)
+const leftOver = computed(() => [
+  r.value?.files?.length && !r.value.committed && `${r.value.files.length} file${r.value.files.length === 1 ? '' : 's'} not committed`,
+  waitingReplies.value.length && `${waitingReplies.value.length === 1 ? 'a reply draft' : `${waitingReplies.value.length} reply drafts`} not posted`,
+  t.value.kind === 'ticket' && t.value.mode !== 'investigate' && !t.value.pr && t.value.commits?.length && 'no PR opened'
 ].filter(Boolean))
 const shipColor = computed(() => !canCommit.value || t.value.gate.ok ? 'primary' : 'warning')
 const mins = ts => { const m = Math.max(0, Math.round((now.value - ts) / 60e3)); return m < 1 ? 'now' : `${m} min` }
@@ -226,6 +234,17 @@ function removeWorktree () {
     cancel: { flat: true, noCaps: true },
     ok: { flat: true, noCaps: true, color: 'negative', label: 'Remove' }
   }).onOk(() => act('rm', 'remove-worktree'))
+}
+
+function complete () {
+  const left = leftOver.value
+  $q.dialog({
+    title: 'Mark this task complete?',
+    message: `${left.length ? `Still waiting, and left as it is: ${left.join(', ')}. Nothing is committed or posted.\n\n` : 'Nothing is committed or posted. '}It moves to Done. New review comments on its PR still come back into this chat.`,
+    style: 'white-space: pre-wrap',
+    cancel: { flat: true, noCaps: true },
+    ok: { unelevated: true, noCaps: true, color: 'positive', label: 'Complete' }
+  }).onOk(() => act('complete', 'complete'))
 }
 
 function close () {
