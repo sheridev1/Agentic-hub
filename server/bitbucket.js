@@ -63,7 +63,10 @@ async function request (auth, url, { method = 'GET', body } = {}) {
   const full = new URL(url.startsWith('https://') ? url : API + url.replace(/^\/?(2\.0\/)?/, '/'))
   if (full.host !== 'api.bitbucket.org') throw new Error(`Refusing to send Bitbucket credentials to ${full.host}`)
   let res
-  // A dropped connection ("fetch failed": no answer at all) is retried twice for reads; writes are never resent
+  // A dropped connection ("fetch failed": no answer at all) is retried twice for reads. A write is retried only when the
+  // connection never opened (connect timeout, DNS, refused): then nothing reached Bitbucket, so it cannot post twice.
+  // A write that failed after connecting is never resent.
+  const neverSent = e => /^(UND_ERR_CONNECT_TIMEOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH)$/.test(e.cause?.code || '')
   for (let attempt = 0; !res; attempt++) {
     try {
       res = await fetch(full, {
@@ -74,7 +77,7 @@ async function request (auth, url, { method = 'GET', body } = {}) {
         signal: AbortSignal.timeout(30e3)
       })
     } catch (e) {
-      if (method === 'GET' && attempt < 2) { await new Promise(resolve => setTimeout(resolve, attempt ? 6e3 : 2e3)); continue }
+      if ((method === 'GET' || neverSent(e)) && attempt < 2) { await new Promise(resolve => setTimeout(resolve, attempt ? 6e3 : 2e3)); continue }
       const code = e.cause?.code || (e.name === 'TimeoutError' ? 'no answer in 30 s' : e.cause?.message || e.message)
       throw Object.assign(new Error(`Could not reach Bitbucket on ${method} ${full.pathname} (${code})`), { network: true, cause: e.cause })
     }
@@ -158,6 +161,7 @@ export async function connect (repo) {
   }
 }
 
+export const requestForTests = request
 export const cliPath = fileURLToPath(import.meta.url).replace(/\\/g, '/')
 
 // Each Bitbucket login on its own, for the Logins panel: the .env API token (reading PRs needs read scopes) and
