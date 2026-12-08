@@ -925,6 +925,20 @@ export function startTasks () {
     else Object.assign(t, { status: 'queued', queuedAt: Date.now(), followUp: 'Agent Hub restarted while you were working on this task. Check where you got to (git status, git diff) and carry on, then call report_result. Its check of code-review and QA counts only source files in this worktree, not tests, docs or files elsewhere (a fix to that check came with this restart): if both already ran after your last source change, do not run them again, just report.' })
   }
   for (const t of st.tasks) t.acting = ''
+  // a task's files committed outside Agent Hub since its report (by hand, or by Claude on the user's ask): marked
+  // committed, so its card stops offering Commit & push
+  for (const t of st.tasks) {
+    const r = t.result
+    if (!r?.files?.length || r.committed || !t.worktree || !fs.existsSync(t.worktree) || !['ready', 'question', 'blocked'].includes(t.status)) continue
+    git.committedSince(t.worktree, r.files, (t.reportedAt || 0) - 60e3).then(c => {
+      if (!c) return
+      r.committed = c.sha
+      ;(t.commits ||= []).push({ sha: c.sha, message: c.message, branch: t.branch, at: c.at, outside: true })
+      log(t, `Committed outside Agent Hub as ${c.sha}`)
+      maybeDone(t)
+      changed()
+    }, () => {})
+  }
   // commit messages reported before the hook rule was checked (tenant= in front, 1h30m): fixed while still uncommitted
   for (const t of st.tasks) {
     const r = t.result

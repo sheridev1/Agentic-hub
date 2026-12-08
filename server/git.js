@@ -101,6 +101,15 @@ export async function remoteHas (cwd, remote, branch) {
 }
 export const currentBranch = async cwd => (await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD')).trim()
 
+// These files committed after `since` with nothing of them left uncommitted: the commit that did it ({ sha, at,
+// message }), or null. Lets a task notice a commit made outside Agent Hub (by hand, or by Claude on the user's ask).
+export async function committedSince (cwd, files, since) {
+  if (!files?.length) return null
+  if ((await git(cwd, 'status', '--porcelain', '--', ...files)).trim()) return null
+  const [sha, at, message] = (await git(cwd, 'log', '-1', '--format=%h%x09%ct%x09%s', '--', ...files)).trim().split('\t')
+  return sha && Number(at) * 1000 >= since ? { sha, at: Number(at) * 1000, message } : null
+}
+
 // Before a task builder starts again on a PR branch: bring in what was pushed there since (the user, a reviewer's
 // suggestion, a merge of develop). Only a fast-forward, and only when nothing is uncommitted, so it can never conflict.
 export async function catchUp (cwd, remote, branch) {
