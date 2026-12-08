@@ -43,6 +43,29 @@ const cfg = {
 }
 const repo = config.repos.find(r => r.name === (cfg.repo || config.prWatch.repo)) || config.repos[0]
 const http = (status, message) => Object.assign(new Error(message), { status })
+
+// Commit messages as the repo's commit-msg hook (.husky/commit-msg, requiredPattern) accepts them: the type first. A
+// "tenant=x " in front (the commit skill's form, which the hook rejects) is moved out, since it belongs in a PR title,
+// and "#time 1h30m" becomes "#time 1h 30m" (the team's form, which Jira's smart commits read).
+let hookRule
+function commitRule () {
+  if (hookRule) return hookRule
+  try {
+    const src = fs.readFileSync(path.join(repo.path, '.husky', 'commit-msg'), 'utf8')
+    const pattern = src.match(/requiredPattern="([^"]+)"/)?.[1]
+    if (pattern) hookRule = new RegExp(pattern)
+  } catch {}
+  hookRule ||= /^(feat|fix|style|refactor|test|docs|chore|build|ci|revert): .+$/
+  return hookRule
+}
+export function commitMessage (text) {
+  const raw = String(text || '').trim().split('\n')[0].trim()
+  const tenant = raw.match(/^tenant=(\S+)\s+/)?.[1] || ''
+  const message = raw.replace(/^tenant=\S+\s+/, '')
+    .replace(/#time\s+((?:\d+(?:\.\d+)?[wdhm])+)(?=\s|$)/g, (_, t) => `#time ${t.match(/\d+(?:\.\d+)?[wdhm]/g).join(' ')}`)
+  return { message, tenant, ok: commitRule().test(message) }
+}
+const COMMIT_HELP = 'The repo\'s commit-msg hook needs one line that starts with the type, like "fix: fm-7688 #time 1h 30m <what changed>" (types: feat, fix, style, refactor, test, docs, chore, build, ci, revert).'
 const short = () => Math.random().toString(36).slice(2, 8)
 
 let st = { tasks: [], tickets: [], seenTickets: null, ticketsAt: 0, ticketsError: '', ...load('tasks.json', {}) }
@@ -164,7 +187,7 @@ Rules:
 - Sub-agents here run on Sonnet. There are no claude.ai connectors in this session: read Jira with jira_issue, and open a Figma link in the user's Chrome (Claude in Chrome) to look at a design.
 - End every turn in which you changed code, or were asked to, with report_result. It replaces your previous report, so it covers everything in this task not yet committed or replied to.
 - Reply drafts are in the user's voice: short, specific and polite, one per review comment, with no mention of AI. Write {commit} where the commit hash goes; Agent Hub fills it in.
-- The commit message follows the commit skill: tenant=<tenant> <type>: <TICKET> #time <duration> <message>, one line. The tenant comes from TENANT in this checkout's .env (iwmp when it is not set).
+- The commit message is one line that starts with the type: <type>: <ticket> #time <duration> <message>, for example "fix: fm-7688 #time 1h 30m keep the drawer's event on up/down". The repo's commit-msg hook rejects anything else, so no tenant= in front (that goes only in a PR title, as tenant=<tenant> plus the commit message; the tenant comes from TENANT in this checkout's .env, iwmp when it is not set). Hours and minutes take a space: 1h 30m, never 1h30m.
 ${CHROME_NOTE}`
 
 const jiraTools = () => !jira.hasToken() ? [] : [
@@ -214,7 +237,13 @@ export async function onReport (chat, a) { // the builder's report_result (expor
     if ((c?.reviewedAt || 0) < changedAt) return failed('Run the code-review skill on your diff first: it has not run since your last code change. Then run the qa agent, then report again.')
     if ((c?.qaAt || 0) < changedAt) return failed('Run the qa agent (Agent tool, subagent_type "qa") first: it has not run since your last code change. Then report again.')
     if (a.qa?.status === 'failed') return failed('QA failed, so this is not ready. Fix it (then code-review and qa again), or report status blocked with what still fails.')
-    if (!a.commitMessage?.trim()) return failed('Add commitMessage (the commit skill\'s format), then report again.')
+    if (!a.commitMessage?.trim()) return failed(`Add commitMessage, then report again. ${COMMIT_HELP}`)
+  }
+  if (a.commitMessage?.trim()) {
+    const cm = commitMessage(a.commitMessage)
+    if (!cm.ok) return failed(`commitMessage "${cm.message.slice(0, 120)}" would be rejected. ${COMMIT_HELP}`)
+    a.commitMessage = cm.message
+    if (cm.tenant && !a.prTitle) a.prTitle = `tenant=${cm.tenant} ${cm.message}`
   }
   const size = await git.changeSize(t.worktree, files).catch(() => ({ added: 0, removed: 0 }))
   const unlisted = [...changedNow].filter(f => !files.includes(f))
@@ -602,8 +631,10 @@ export async function commitPush (id, { message, force = false } = {}) {
   const g = gate(t)
   if (!g.ok && !(force && g.force)) throw http(409, g.why)
   const r = t.result
-  const msg = String(message || r.commitMessage || '').trim()
+  const cm = commitMessage(message || r.commitMessage)
+  const msg = cm.message
   if (!msg) throw http(400, 'There is no commit message')
+  if (!cm.ok) throw http(400, `This commit message would be rejected: "${msg.slice(0, 120)}". ${COMMIT_HELP}`)
   t.acting = 'committing and pushing'
   changed()
   try {
@@ -894,6 +925,16 @@ export function startTasks () {
     else Object.assign(t, { status: 'queued', queuedAt: Date.now(), followUp: 'Agent Hub restarted while you were working on this task. Check where you got to (git status, git diff) and carry on, then call report_result. Its check of code-review and QA counts only source files in this worktree, not tests, docs or files elsewhere (a fix to that check came with this restart): if both already ran after your last source change, do not run them again, just report.' })
   }
   for (const t of st.tasks) t.acting = ''
+  // commit messages reported before the hook rule was checked (tenant= in front, 1h30m): fixed while still uncommitted
+  for (const t of st.tasks) {
+    const r = t.result
+    if (!r?.commitMessage || r.committed) continue
+    const cm = commitMessage(r.commitMessage)
+    if (cm.message !== r.commitMessage && cm.ok) {
+      if (cm.tenant && !r.prTitle) r.prTitle = `tenant=${cm.tenant} ${cm.message}`
+      r.commitMessage = cm.message
+    }
+  }
   changed()
   if (!cfg.enabled) return
   setTimeout(pump, 20e3)
