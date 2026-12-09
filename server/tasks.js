@@ -581,8 +581,39 @@ agent.hooks.on('review_comments', j => {
   if (!fresh.length) return
   t.commentIds.push(...fresh.map(c => c.id))
   t.newComments.push(...fresh)
-  log(t, `${fresh.length} new comment(s) from ${[...new Set(fresh.map(c => c.author))].join(', ')}`)
+  // a finished task (completed, or OK to merge) opens again in the same chat
+  const reopened = t.status === 'done'
+  if (reopened) t.okToMerge = undefined
+  log(t, `${fresh.length} new comment(s) from ${[...new Set(fresh.map(c => c.author))].join(', ')}${reopened ? ': opened again' : ''}`)
+  if (reopened) notify({ title: `PR #${j.pr} opened again`, body: `${[...new Set(fresh.map(c => c.author))].join(', ')} commented after it was done. A builder is looking at it in the same chat.`, chatId: t.chatId })
   if (!['running', 'queued'].includes(t.status)) Object.assign(t, { status: 'queued', queuedAt: Date.now(), notBefore: 0 })
+  changed()
+  pump()
+})
+
+// A reviewer says the PR can be merged (a comment like "OK to merge", or Approve in Bitbucket): its task is finished,
+// with no reply needed. Not while a builder is on it or changes are uncommitted (those are named instead). A later
+// comment that asks for something opens it again (review_comments, above).
+agent.hooks.on('pr_approved', ({ pr, by = [], how }) => {
+  const t = st.tasks.find(x => x.pr === pr && LIVE.includes(x.status) && x.status !== 'offered')
+  if (!t) return
+  const who = by.join(', ') || 'A reviewer'
+  const said = how === 'approve' ? `${who} approved PR #${pr}` : `${who} said PR #${pr} is OK to merge`
+  t.okToMerge = { by: who, how, at: Date.now() }
+  const r = t.result || {}
+  if (t.status === 'done') log(t, said)
+  else if (['running', 'queued'].includes(t.status) || busyChat(t) || t.acting || t.newComments?.length) log(t, `${said}; the builder is still on it, so the task stays open`)
+  else if (r.files?.length && !r.committed) {
+    log(t, `${said}, but ${r.files.length} changed file(s) are not committed, so the task stays open`)
+    notify({ title: `PR #${pr}: OK to merge, changes not committed`.slice(0, 60), body: `${said}. ${t.title} still has ${r.files.length} uncommitted file(s): commit them, or complete the task.`, chatId: t.chatId })
+  } else {
+    const unposted = (r.replies || []).filter(x => !x.postedAt).length
+    Object.assign(t, { status: 'done', doneAt: Date.now(), completedBy: 'approval' })
+    log(t, `${said}: completed${unposted ? `, leaving ${unposted} reply draft(s) unposted (not needed now)` : ''}. A new comment that asks for something opens it again.`)
+    if (t.chatId && agent.getChat(t.chatId)) agent.noteForNextTurn(t.chatId, `${said}, so Agent Hub marked this task complete. New review comments will open it again.`)
+    notify({ title: `PR #${pr}: ${how === 'approve' ? 'approved' : 'OK to merge'}`, body: `${said}. The task is complete; no reply needed.`, chatId: t.chatId })
+    agent.hooks.emit('task_event', { text: `${said}; its task chat was completed, with no reply needed.`, low: true })
+  }
   changed()
   pump()
 })
