@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import * as bitbucket from './bitbucket.js'
 import { config } from './config.js'
+import { mcpServersFor } from './dbtools.js'
 import * as deps from './deps.js'
 import * as git from './git.js'
 import { notify } from './notify.js'
@@ -77,6 +78,7 @@ const PIPE_NOTE = `This chat is the user's pipeline and preview watcher in agent
 //   quiet: no push when a turn ends   readOnly: tools that would need approval are refused instead of asked
 //   askable(toolName): for readOnly kinds, tools that are asked anyway
 //   maxTurnMinutes: instead of config.limits.maxTurnMinutes   localCommits: local git commands are not asked (builders)
+//   lazyMcp: MCP servers added to the session when the qa agent starts, not with the session (builders: Playwright)
 //   waitForDeps: a new worktree waits for the shared node_modules (deps.js) instead of starting without it
 //   noPosting: anything that posts outside this machine is blocked (see OUTWARD)
 //   options(chat): extra Agent SDK options (in-process MCP tools, allowedTools, maxTurns, …)
@@ -316,6 +318,21 @@ function releaseBrowser ({ toolUseId, chatId }) {
 export const browserLock = { acquire: acquireBrowser, release: releaseBrowser } // for tests
 const isQaAgent = (tool, input) => /^(Agent|Task)$/.test(tool) && /^qa$/i.test(input?.subagent_type || '')
 
+// Add one of the user's MCP servers to a running session (once), keeping the ones it started with: setMcpServers
+// replaces the whole set it was given. Sub-agents started afterwards see the new tools (checked with a Haiku run).
+async function addLazyServer (chatId, name) {
+  const rt = runtimes.get(chatId)
+  const chat = getChat(chatId)
+  if (!rt || !chat || rt.mcpServers?.[name]) return false
+  const server = mcpServersFor(repoOf(chat).path)[name]
+  if (!server) return false
+  rt.mcpServers = { ...rt.mcpServers, [name]: server }
+  const res = await rt.q.setMcpServers(rt.mcpServers)
+  const err = res?.errors?.[name]
+  if (err) throw new Error(typeof err === 'string' ? err : JSON.stringify(err))
+  return true
+}
+
 async function guard (chatId, { tool_name: tool, tool_input: input, tool_use_id: toolUseId, agent_id: agentId }) {
   hooks.emit('tool', { chatId, tool, input, toolUseId, sub: !!agentId }) // tasks.js shows the phase a task is in
   const text = typeof input?.command === 'string' ? input.command : JSON.stringify(input ?? {})
@@ -367,6 +384,9 @@ async function guard (chatId, { tool_name: tool, tool_input: input, tool_use_id:
   // the qa agent drives the browser against the one dev server: wait for the browser, then count it as QA run
   if (isQaAgent(tool, input)) {
     await acquireBrowser(chatId, toolUseId)
+    // its browser tools (kind.lazyMcp: Playwright) join the session now, not at its start (measured: the builder's 7
+    // servers made a session take 30.9 s to start); the qa agent started next sees them
+    for (const name of kindOf(chat).lazyMcp || []) await addLazyServer(chatId, name).catch(e => console.warn(`[${chatId.slice(0, 8)}] could not add ${name}:`, e.message))
     update(chatId, { qaAt: Date.now() })
   }
   // subagentModel: every sub-agent of this kind runs on that model (the qa agent and code-review's reviewers inherited
@@ -429,6 +449,7 @@ function start (chat) {
   // server's tools and instructions are re-read on each step, and each stdio server is a few processes for the session.
   const allowed = extra.mcpAllow && Object.fromEntries(Object.entries(localMcpServers(repo.path, { user: true })).filter(([name]) => extra.mcpAllow.includes(name)))
   const mcpServers = { ...(allowed || (chat.worktree ? pickMcp(localMcpServers(repo.path)) : {})), ...extra.mcpServers }
+  rt.mcpServers = mcpServers // what addLazyServer keeps when it adds one (setMcpServers replaces the whole set)
   rt.q = query({
     prompt: rt.inbox,
     options: {

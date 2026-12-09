@@ -6,12 +6,12 @@
 // unlock, wake; see scripts/on-open.ps1), the server starting, or the app being opened.
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
 import * as agent from '../agent.js'
 import * as bitbucket from '../bitbucket.js'
 import { config, dataDir, root } from '../config.js'
+import { dbQueryTool, isDatabase, mcpServersFor } from '../dbtools.js'
 import * as deps from '../deps.js'
 import * as git from '../git.js'
 import * as jira from '../jira.js'
@@ -35,16 +35,9 @@ fs.mkdirSync(path.join(dataDir, 'brain'), { recursive: true })
 const ATLASSIAN_READ = ['claude_ai_Atlassian', 'claude_ai_Atlassian_MCP', 'claude_ai_Atlassian_Rovo'].flatMap(server =>
   ['searchJiraIssuesUsingJql', 'getJiraIssue', 'getAccessibleAtlassianResources', 'atlassianUserInfo', 'lookupJiraAccountId', 'search', 'fetch', 'getJiraIssueRemoteIssueLinks', 'getConfluencePage']
     .map(t => `mcp__${server}__${t}`))
-// The query tools of the user's postgres MCP servers (user scope, and the repo's local scope in ~/.claude.json).
-// agent.js lets agents that never post run one read per query; the "prod" ask rule still asks the user first.
-const DB_SERVERS = (() => {
-  try {
-    const j = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8'))
-    const local = Object.entries(j.projects || {}).find(([k]) => path.resolve(k).toLowerCase() === repo.path.toLowerCase())?.[1]
-    return Object.fromEntries(Object.entries({ ...j.mcpServers, ...local?.mcpServers }).filter(([, s]) => (s.args || []).some(a => /server-postgres/.test(a))))
-  } catch { return {} }
-})()
-const DB_READ = Object.keys(DB_SERVERS).map(name => `mcp__${name}__query`)
+// The user's postgres MCP servers (user scope, and the repo's local scope in ~/.claude.json), reached through
+// db_query (dbtools.js); agent.js lets agents that never post run one plain read per query.
+const DB_SERVERS = Object.fromEntries(Object.entries(mcpServersFor(repo.path)).filter(([, s]) => isDatabase(s)))
 
 // Lean sessions for the short read-only roles. Measured: a session normally starts with ~52K tokens (Claude Code's
 // instructions, every tool, every skill, every MCP server); with only the tools a role uses, no skill list and no
@@ -210,17 +203,17 @@ const ROLES = {
   },
   brain: {
     note: () => P.BRAIN_NOTE + L.textFor('brain'), quiet: true, readOnly: true, noPosting: true,
-    askable: name => DB_READ.includes(name), // production DB reads ask the user (config "prod" rule) instead of failing
     // where it decides what to do instead: point a refused commit or push at the draft that does it on the user's tap
     denyHint: (name, input) => /^(Bash|PowerShell)$/.test(name) && /\bgit\s+(add|commit|push)\b/.test(input?.command || '')
       ? 'You cannot run git add, commit or push, and you must not ask the user to run them either. Call draft with type git-commit-push instead: target.branch = the branch checked out there, target.files = the changed files, target.path if it is not the main checkout, text = the commit message in the team\'s format (no --no-verify; the repo\'s hooks run). The user taps Commit & push in Needs you and Agent Hub commits exactly those files and pushes.'
       : '',
-    // lean, with its database tools passed in directly (no outside MCP servers are loaded otherwise)
+    // lean, with no outside MCP server: the databases through db_query (dbtools.js), each started on its first query
+    // instead of all of them with every update's fresh session
     // repoRules: it plans the builders' tasks, so it reads the repo's CLAUDE.md (~5K tokens, cached) like the reviewers
     options: chat => ({
       ...lean({ repoRules: true }),
-      onlyAllowedTools: true, allowedTools: ['mcp__brain', ...ATLASSIAN_READ, ...SAFE_READ, ...DB_READ],
-      mcpServers: { ...server(chat, [...brainTools(chat), ...jiraTools()]), ...(jira.hasToken() ? DB_SERVERS : {}) }
+      onlyAllowedTools: true, allowedTools: ['mcp__brain', ...ATLASSIAN_READ, ...SAFE_READ],
+      mcpServers: server(chat, [...brainTools(chat), dbQueryTool(tool, repo.path, Object.keys(DB_SERVERS)), ...jiraTools()].filter(Boolean))
     })
   },
   'brain-qa': {

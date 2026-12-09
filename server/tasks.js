@@ -19,6 +19,7 @@ import { config, root } from './config.js'
 import * as git from './git.js'
 import * as jira from './jira.js'
 import { notify } from './notify.js'
+import { dbQueryTool, isDatabase, mcpServersFor } from './dbtools.js'
 import { append, load, save } from './store.js'
 import { describe as describeLocal, toLocal } from './tolocal.js'
 import { shortTitle } from './watcher.js'
@@ -39,8 +40,11 @@ const cfg = {
   teamMessage: '📦 New PR for review\n\n{title}\n{url}',
   switchAccountOnLimit: true, // a usage limit switches the Claude account (cswap) instead of waiting
   subagentModel: 'sonnet', // the qa agent and code-review's reviewers
-  // the MCP servers a task session gets (the user's and the repo's); claude.ai connectors are left out
+  // the MCP servers a task session may use (the user's and the repo's); claude.ai connectors are left out. None starts
+  // with the session: the databases are reached through db_query (dbtools.js), each started on its first query, and
+  // the servers in lazyMcp are added when the qa agent starts (agent.js)
   mcp: ['staging', 'postgres', 'postgres_fams_prod', 'postgres_tadweer', 'postgres_iwmp', 'postgres_iwmp_prod', 'playwright'],
+  lazyMcp: ['playwright'],
   // a task chat quiet this long whose conversation passed freshAboveTokens goes on in a new session (freshIfStale)
   freshAfterMinutes: 60,
   freshAboveTokens: 150_000,
@@ -122,7 +126,7 @@ function phaseOf (tool, input = {}) {
   if (tool === 'Skill' && /(^|:)code-review$/.test(input.skill || '')) return 'code-review'
   if (/^(Agent|Task)$/.test(tool) && /^qa$/i.test(input.subagent_type || '')) return 'QA'
   if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) return 'Changing code'
-  if (/^mcp__(postgres|staging)/.test(tool)) return 'Querying the database'
+  if (/^mcp__(postgres|staging)/.test(tool) || /^mcp__(tasks|brain)__db_query$/.test(tool)) return 'Querying the database'
   if (/^mcp__(playwright|claude-in-chrome)__/.test(tool)) return 'Checking in the browser'
   if (tool === 'Bash' && /\b(jest|vitest|npm\s+(run\s+)?test|eslint|prettier|lint)\b/.test(input.command || '')) return 'Running tests and lint'
   if (/^(Read|Grep|Glob)$/.test(tool) || tool === 'mcp__tasks__jira_issue') return 'Reading'
@@ -198,6 +202,7 @@ Rules:
   2. The qa agent (Agent tool, subagent_type "qa"), once, at the end, after code-review is clean: not after each fix. Give it a short brief: the changed files, the points or acceptance criteria, and what to check. Tell it that the dev servers on localhost:3000 and :5173 run the user's main checkout, not this worktree. For a frontend change it starts this worktree's own Vite with one command, node "${path.join(root, 'scripts', 'qa-worktree.mjs').split(path.sep).join('/')}" start <this worktree's path>, which prints the port and the Playwright route that sends the app's :5173 requests there (no route = the BEFORE pass), and stops it afterwards with the same command and stop. Its saved "Worktree A/B UI pass" memory covers the rest; it should not build its own setup. For a small frontend-only change that a unit test covers (the test fails on the old code and passes on the fix), tell it to run lint, the relevant tests and the tiers that need no browser, and to skip the browser pass; run the browser pass when the ticket is about what the screen shows or does and no test covers it. When QA fails, fix it and run code-review and qa again, because the fix is new code. A failure your change did not cause (the unchanged code fails the same way) is pre-existing: show the proof and do not fix it. QA that could not run (no dev server, no database) is blocked, never passed.
   Only source files in this worktree count as code changes: tests, docs and files elsewhere (scratch scripts, screenshots) do not. At most ${cfg.maxRounds} rounds of fix, review and QA. Then stop with status blocked: what still fails and what you tried.
 - Sub-agents here run on Sonnet. There are no claude.ai connectors in this session: read Jira with jira_issue, and open a Figma link in the user's Chrome (Claude in Chrome) to look at a design.
+- Databases: one tool, db_query (database + one read-only SELECT), in place of the mcp__postgres_*__query and mcp__staging__query tools; a database starts on its first query. Tell the qa agent to use db_query too. Its Playwright tools are added when it starts.
 - End every turn in which you changed code, or were asked to, with report_result. It replaces your previous report, so it covers everything in this task not yet committed or replied to.
 - Reply drafts are in the user's voice: short, specific and polite, one per review comment, with no mention of AI. Write {commit} where the commit hash goes; Agent Hub fills it in.
 - The commit message is one line that starts with the type: <type>: <ticket> #time <duration> <message>, for example "fix: fm-7688 #time 1h 30m keep the drawer's event on up/down". The repo's commit-msg hook rejects anything else, so no tenant= in front (that goes only in a PR title, as tenant=<tenant> plus the commit message; the tenant comes from TENANT in this checkout's .env, iwmp when it is not set). Hours and minutes take a space: 1h 30m, never 1h30m.
@@ -279,18 +284,24 @@ agent.registerKind('task', {
   maxTurnMinutes: 120,
   waitForDeps: true,
   subagentModel: cfg.subagentModel,
+  lazyMcp: cfg.lazyMcp,
   options: chat => ({
-    mcpAllow: cfg.mcp,
+    // only servers that are neither databases (db_query) nor added later (lazyMcp) start with the session
+    mcpAllow: startingMcp(),
     allowedTools: ['mcp__tasks', 'mcp__claude-in-chrome'], // Chrome: limited in agent.js (look anywhere, act only on test sites)
     mcpServers: {
       tasks: createSdkMcpServer({
         name: 'tasks',
         version: '1.0.0',
-        tools: [tool('report_result', 'Hand in your result: the verdict on each point, the files to commit, the code-review and QA results, reply drafts and the commit message. It replaces your previous report.', REPORT, a => onReport(chat, a)), ...jiraTools()]
+        tools: [tool('report_result', 'Hand in your result: the verdict on each point, the files to commit, the code-review and QA results, reply drafts and the commit message. It replaces your previous report.', REPORT, a => onReport(chat, a)), dbQueryTool(tool, repo.path, cfg.mcp), ...jiraTools()].filter(Boolean)
       })
     }
   })
 })
+function startingMcp () {
+  const servers = mcpServersFor(repo.path)
+  return cfg.mcp.filter(n => !isDatabase(servers[n]) && !cfg.lazyMcp.includes(n))
+}
 
 // ---------- prompts ----------
 
@@ -1199,7 +1210,7 @@ const ASK_NOTE = () => `You answer one question someone asked the user, a develo
 
 How:
 - This folder is a read-only checkout of develop. Read the code here: Grep inside the folder you need, not the whole repo. The repo's CLAUDE.md explains its layout.
-- Data: read the databases with their query tools, one SELECT at a time with a small LIMIT. ${cfg.askMcp.map(n => n === 'staging' ? 'staging is the staging database' : n === 'postgres' ? 'postgres is the local dev database' : /prod/.test(n) ? `${n} is production (read only)` : n).join('; ')}. Say which database each fact comes from.
+- Data: read the databases with db_query (its description says which database is which), one SELECT at a time with a small LIMIT. Say which database each fact comes from.
 - Jira: jira_issue and jira_search, read-only.
 - The Google Chat thread: chat_thread, when the message refers to something said before it.
 - You cannot change code, run the app or tests, write files or message anyone.
@@ -1236,11 +1247,12 @@ agent.registerKind('ask', {
   note: ASK_NOTE, quiet: true, readOnly: true, noPosting: true, maxTurnMinutes: 20,
   postingWhy: 'Blocked: nothing leaves this machine from the answer agent. Put the reply in answer; the user sends it.',
   options: chat => ({
-    // lean: only the tools it uses, no skill list, the repo's CLAUDE.md, and just the databases in askMcp
+    // lean: only the tools it uses, no skill list, the repo's CLAUDE.md, no MCP server started with it (the databases
+    // in askMcp through db_query, each started on its first query)
     tools: ['Read', 'Grep', 'Glob', 'Bash'], skills: [], settingSources: ['project'],
-    mcpAllow: cfg.askMcp,
+    mcpAllow: [],
     onlyAllowedTools: true,
-    allowedTools: ['mcp__tasks', ...cfg.askMcp.map(n => `mcp__${n}`), ...ASK_READ],
+    allowedTools: ['mcp__tasks', ...ASK_READ],
     maxTurns: cfg.askMaxTurns,
     mcpServers: {
       tasks: createSdkMcpServer({
@@ -1248,6 +1260,7 @@ agent.registerKind('ask', {
         version: '1.0.0',
         tools: [
           tool('answer', 'Hand in your answer: what you found for the user, the reply for the person who asked, and whether a builder is needed.', ANSWER, a => onAnswer(chat, a)),
+          dbQueryTool(tool, repo.path, cfg.askMcp),
           tool('chat_thread', 'Read the Google Chat thread the question was asked in (the last messages of a DM), oldest first. Read-only.', {}, async () => {
             const t = taskOfChat(chat.id)
             if (!t?.ask?.space) return failed('This question did not come from Google Chat')
@@ -1257,7 +1270,7 @@ agent.registerKind('ask', {
             } catch (e) { return failed(e.message) }
           }),
           ...jiraTools()
-        ]
+        ].filter(Boolean)
       })
     }
   })
