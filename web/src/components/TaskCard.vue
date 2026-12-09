@@ -105,6 +105,7 @@
             <q-item v-if="canCommit" clickable :disable="t.working" @click="commit"><q-item-section>Commit & push only</q-item-section></q-item>
             <q-item v-if="waitingReplies.length" clickable :disable="t.working" @click="postReplies"><q-item-section>Post replies only</q-item-section></q-item>
             <q-item v-if="t.kind === 'ticket' && t.commits?.length && !t.pr" clickable :disable="t.working" @click="openPr"><q-item-section>Open PR only</q-item-section></q-item>
+            <q-item v-if="!isAsk && t.worktree && !t.worktreeRemoved" clickable :disable="t.working || !!busy" @click="bringLocal()"><q-item-section>Bring changes to my checkout</q-item-section></q-item>
             <q-item v-if="canStartBuilder" clickable @click="startBuilder('build')"><q-item-section>Start a builder to fix it</q-item-section></q-item>
             <q-item v-if="canStartBuilder" clickable @click="startBuilder('investigate')"><q-item-section>Start a builder to investigate</q-item-section></q-item>
             <q-item v-if="!['closed', 'running'].includes(t.status) && !t.working" clickable class="text-negative" @click="close"><q-item-section>Close task</q-item-section></q-item>
@@ -276,6 +277,21 @@ function tellTeam () {
     cancel: { flat: true, noCaps: true },
     ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Post' }
   }).onOk(text => act('team', 'team', { text: String(text || '').trim() }))
+}
+
+// the task's branch and uncommitted changes into the user's own checkout, done by Agent Hub in code; with uncommitted
+// work of theirs it asks before putting it aside (git stash)
+async function bringLocal (stash = false) {
+  busy.value = 'local'
+  try {
+    const out = await api(`/api/tasks/${t.value.id}/local`, { method: 'POST', body: { stash } })
+    $q.dialog({ title: 'In your checkout', message: out.message, style: 'white-space: pre-wrap', ok: { flat: true, noCaps: true, label: 'OK' } })
+  } catch (e) {
+    if (!stash && /uncommitted changes, so nothing was changed/.test(e.message)) {
+      $q.dialog({ title: 'Your checkout has uncommitted changes', message: `${e.message.split('. Commit them')[0]}.\n\nPut them aside with git stash first? git stash pop brings them back.`, style: 'white-space: pre-wrap', cancel: { flat: true, noCaps: true }, ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Stash mine and bring' } })
+        .onOk(() => bringLocal(true))
+    } else fail(e)
+  } finally { busy.value = '' }
 }
 
 // the answer agent's reply, edited if need be, sent to whoever asked: only from this tap

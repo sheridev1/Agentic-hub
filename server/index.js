@@ -201,6 +201,7 @@ app.post('/api/tasks/:id/remove-worktree', wrap(async req => ({ message: await t
 app.post('/api/tasks/ask', wrap(req => tasks.ask({ text: str(req.body?.text, 4000, 'text') })))
 app.post('/api/tasks/:id/chat-reply', wrap(async req => ({ message: await tasks.sendAskReply(taskId(req), { text: opt(req.body?.text, 4000, 'text') }) })))
 app.post('/api/tasks/:id/builder', wrap(async req => ({ message: await tasks.askToBuilder(taskId(req), { ticket: opt(req.body?.ticket, 30, 'ticket'), mode: ['build', 'investigate'].includes(req.body?.mode) ? req.body.mode : undefined }) })))
+app.post('/api/tasks/:id/local', wrap(async req => ({ message: await tasks.bringToLocal(taskId(req), { stash: req.body?.stash === true }) })))
 app.post('/api/tasks/:id/pr', wrap(async req => ({ message: await tasks.openPr(taskId(req), { title: opt(req.body?.title, 500, 'title'), description: opt(req.body?.description, 20_000, 'description') }) })))
 app.post('/api/tickets/:key/start', wrap(req => /^[A-Z][A-Z0-9]+-\d+$/.test(req.params.key) ? tasks.startTicket(req.params.key, { mode: req.body?.mode === 'investigate' ? 'investigate' : 'build' }) : bad('Not a ticket key')))
 

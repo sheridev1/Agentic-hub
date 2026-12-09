@@ -20,6 +20,7 @@ import * as git from './git.js'
 import * as jira from './jira.js'
 import { notify } from './notify.js'
 import { append, load, save } from './store.js'
+import { describe as describeLocal, toLocal } from './tolocal.js'
 import { shortTitle } from './watcher.js'
 
 const cfg = {
@@ -1055,6 +1056,27 @@ export function complete (id) {
   return line
 }
 
+// Bring changes to my checkout: the task's branch and uncommitted changes into the user's own checkout, where their dev
+// servers run, done here in code in a few seconds (a builder took a minute or more and cost tokens for four git
+// commands). Their uncommitted work is refused unless stash is asked for (tolocal.js).
+export async function bringToLocal (id, { stash = false } = {}) {
+  const t = must(id)
+  if (t.kind === 'ask') throw http(409, 'A question has no changes to bring')
+  if (!t.worktree || !fs.existsSync(t.worktree)) throw http(409, 'This task\'s worktree is gone')
+  if (busyChat(t) || t.status === 'running') throw http(409, 'The builder is still working. Wait for it to finish, or stop it first.')
+  if (t.acting) throw http(409, `Already busy: ${t.acting}`)
+  t.acting = 'bringing the changes to your checkout'
+  changed()
+  try {
+    const r = await toLocal({ worktree: t.worktree, branch: t.branch, files: t.result?.files?.length ? t.result.files : null, main: repo.path, remote: repo.remote, stash })
+    log(t, `Brought to your checkout: ${r.branch} at ${r.commit}${r.files.length ? `, plus ${r.files.length} uncommitted file(s)` : ''}${r.stashed ? ' (your changes stashed)' : ''}`)
+    return describeLocal(r, repo.path)
+  } finally {
+    t.acting = ''
+    changed()
+  }
+}
+
 // Typed in a task's chat: "commit and push", "post the reply", "open the PR" (and "commit and push anyway" to commit
 // without the review or QA that is missing). Anything else goes to the builder as usual. Returns true when handled.
 const COMMANDS = [
@@ -1064,7 +1086,9 @@ const COMMANDS = [
   { act: ['pr'], re: /^(please\s+)?(open|create|raise)\s+(the\s+|a\s+)?(pr|pull\s+request)(\s+now)?(\s+please)?[\s.!]*$/i },
   { act: ['ship'], re: /^(please\s+)?ship(\s+it)?(\s+now)?(\s+anyway)?(\s+please)?[\s.!]*$/i },
   { act: ['team'], re: /^(please\s+)?(tell|notify|ping)\s+the\s+team(\s+now)?(\s+please)?[\s.!]*$/i },
-  { act: ['complete'], re: /^(please\s+)?(mark\s+(it|this|the\s+task|the\s+chat)\s+(as\s+)?(done|complete[d]?|finished)|complete\s+(it|this|the\s+task|the\s+chat))(\s+please)?[\s.!]*$/i }
+  { act: ['complete'], re: /^(please\s+)?(mark\s+(it|this|the\s+task|the\s+chat)\s+(as\s+)?(done|complete[d]?|finished)|complete\s+(it|this|the\s+task|the\s+chat))(\s+please)?[\s.!]*$/i },
+  // "bring changes to local tree", "apply the changes to my checkout", "... and stash mine"
+  { act: ['local'], re: /^(please\s+)?(bring|apply|copy|move|put|pull|take)\s+(the\s+|these\s+|your\s+|all\s+|my\s+)?(changes?|code|work)\s+(in)?to\s+(my\s+|the\s+)?(local|checkout|main\s+checkout)(\s+(tree|tre|checkout|branch|repo|folder|copy|worktree))?(\s*(,|and)?\s*stash(\s+(mine|my\s+changes|it|them))?(\s+first)?)?(\s+please)?[\s.!]*$/i }
 ]
 export const parseCommand = said => COMMANDS.find(x => x.re.test(String(said).trim()))?.act || null
 export async function command (chatId, said) {
@@ -1082,10 +1106,12 @@ export async function command (chatId, said) {
       if (act === 'ship') out.push(await ship(t.id, { force: /anyway/i.test(said) }))
       if (act === 'team') out.push(await tellTeam(t.id))
       if (act === 'complete') out.push(complete(t.id))
+      if (act === 'local') out.push(await bringToLocal(t.id, { stash: /\bstash\b/i.test(said) }))
     }
-    agent.postItem(chatId, `**Agent Hub** · ${out.join('. ')}.`)
+    agent.postItem(chatId, `**Agent Hub** · ${out.join('. ').replace(/\.\s*$/, '')}.`)
   } catch (e) {
-    const hint = e.status === 409 && gate(t).force ? ' Type "commit and push anyway" to commit without it.' : ''
+    const hint = /uncommitted changes, so nothing was changed/.test(e.message) ? ' Type "bring changes to local and stash mine" to put yours aside first.'
+      : e.status === 409 && gate(t).force ? ' Type "commit and push anyway" to commit without it.' : ''
     agent.postItem(chatId, `**Agent Hub** · ${out.length ? `${out.join('. ')}. Then: ` : ''}${e.message}.${hint}`, 'error')
   }
   return true

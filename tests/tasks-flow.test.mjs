@@ -103,3 +103,9 @@ test('git: push to a branch with another name, merge new remote commits, never t
   assert.ok(await gitjs.remoteHas(wt, 'origin', 'feature/FM-1-new'))
   assert.ok(!(await gitjs.remoteHas(wt, 'origin', 'feature/nope')))
 })
+
+test('"bring changes to local" is done by Agent Hub, not the builder', () => {
+  const P = s => tasks.parseCommand(s)?.join() ?? null
+  for (const s of ['bring changes to local tre', 'bring changes to local', 'Bring the changes to my local checkout', 'apply the changes to my checkout please', 'bring changes to local and stash mine']) assert.equal(P(s), 'local', s)
+  assert.equal(P('bring changes to local after fixing the test'), null)
+})
