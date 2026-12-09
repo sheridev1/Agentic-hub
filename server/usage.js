@@ -1,7 +1,7 @@
 // Real token use, read from Claude Code's own session logs (~/.claude/projects/**/*.jsonl). Every model call is
 // logged with its usage; one call can be logged on several lines (one per content block), so a call counts once,
-// by its message id. A session belongs to the One Brain flow when Agent Hub's chat for it has a Brain role or a
-// watcher kind; other sessions are manual work (Claude Code in the terminal, or an ordinary Agent Hub chat).
+// by its message id. A session belongs to Agent Hub's flow when Agent Hub's chat for it is a task chat, has a Brain
+// role or a watcher kind; other sessions are manual work (Claude Code in the terminal, or an ordinary Agent Hub chat).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -10,7 +10,7 @@ import { listChats } from './agent.js'
 import { dataDir, root } from './config.js'
 
 const PROJECTS = path.join(os.homedir(), '.claude', 'projects')
-const FLOW = { brain: 'Brain', 'brain-reader': 'Readers', 'brain-verifier': 'Verifier', 'brain-builder': 'Builders', 'brain-checker': 'Checker', 'brain-qa': 'Preview QA', 'brain-learner': 'Learner', 'brain-reviewer': 'Reviewer', prwatch: 'PR watcher', pipewatch: 'Pipeline watcher' }
+const FLOW = { brain: 'Brain', task: 'Task chats', 'brain-reader': 'Readers', 'brain-verifier': 'Verifier', 'brain-builder': 'Builders', 'brain-checker': 'Checker', 'brain-qa': 'Preview QA', 'brain-learner': 'Learner', 'brain-reviewer': 'Reviewer', prwatch: 'PR watcher', pipewatch: 'Pipeline watcher' }
 const TICKET = /\bfm-\d+\b/i
 // Price-weighted size in input-token equivalents, using Anthropic's usual price ratios: a cache read costs 0.1x an
 // input token, a 5-minute cache write 1.25x, a 1-hour cache write 2x, an output token 5x. Same ratios for every model.
