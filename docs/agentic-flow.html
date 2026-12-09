@@ -9,7 +9,7 @@
   --bg: #f4f6fa; --panel: #ffffff; --ink: #131b2c; --muted: #5a6579; --line: #dce2ec; --soft: #eef1f7;
   --accent: #3949c6;
   --c-brain: #5442d6; --c-read: #0b8a86; --c-ok: #2b8a3e; --c-build: #d9480f; --c-check: #9c36b5;
-  --c-qa: #c2255c; --c-learn: #9a6b00; --c-watch: #1971c2; --c-me: #131b2c; --c-code: #5a6579;
+  --c-qa: #c2255c; --c-learn: #9a6b00; --c-watch: #1971c2; --c-me: #131b2c; --c-code: #5a6579; --c-ask: #5c940d;
   --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --f-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -18,14 +18,14 @@
   --bg: #0c111c; --panel: #131a29; --ink: #e5eaf4; --muted: #95a1b7; --line: #263149; --soft: #182136;
   --accent: #8c9bff;
   --c-brain: #9d8fff; --c-read: #38c9c2; --c-ok: #69db7c; --c-build: #ff8a4c; --c-check: #da77f2;
-  --c-qa: #f783ac; --c-learn: #e8b931; --c-watch: #4dabf7; --c-me: #e5eaf4; --c-code: #95a1b7;
+  --c-qa: #f783ac; --c-learn: #e8b931; --c-watch: #4dabf7; --c-me: #e5eaf4; --c-code: #95a1b7; --c-ask: #94d82d;
   color-scheme: dark;
 } }
 :root[data-theme="dark"] {
   --bg: #0c111c; --panel: #131a29; --ink: #e5eaf4; --muted: #95a1b7; --line: #263149; --soft: #182136;
   --accent: #8c9bff;
   --c-brain: #9d8fff; --c-read: #38c9c2; --c-ok: #69db7c; --c-build: #ff8a4c; --c-check: #da77f2;
-  --c-qa: #f783ac; --c-learn: #e8b931; --c-watch: #4dabf7; --c-me: #e5eaf4; --c-code: #95a1b7;
+  --c-qa: #f783ac; --c-learn: #e8b931; --c-watch: #4dabf7; --c-me: #e5eaf4; --c-code: #95a1b7; --c-ask: #94d82d;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -70,7 +70,7 @@ section:last-of-type { border-bottom: 0; }
 .role::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
 .r-brain { --c: var(--c-brain); } .r-read { --c: var(--c-read); } .r-build { --c: var(--c-build); }
 .r-check { --c: var(--c-check); } .r-qa { --c: var(--c-qa); } .r-learn { --c: var(--c-learn); } .r-watch { --c: var(--c-watch); }
-.r-me { --c: var(--c-me); } .r-code { --c: var(--c-code); }
+.r-me { --c: var(--c-me); } .r-code { --c: var(--c-code); } .r-ask { --c: var(--c-ask); }
 
 /* hero */
 .hero { padding-block: 72px 56px; border-bottom: 1px solid var(--line); }
@@ -330,7 +330,7 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
     <div class="wrap">
       <div class="eyebrow">My agentic workflow · fams-main/web-app</div>
       <h1>The <em>Brain</em> plans my day. <b>Builders</b> do the work.</h1>
-      <p class="lede">Agent Hub runs Claude agents on my laptop. Each morning the Brain reads what changed and plans the day. Every item I approve, every new review comment and every ai-ready ticket gets its own builder, chat and git worktree, with code review and QA before anything is committed. Nothing leaves my machine until I tap Ship.</p>
+      <p class="lede">Agent Hub runs Claude agents on my laptop. Each morning the Brain reads what changed and plans the day. Every item I approve, every new review comment and every ai-ready ticket gets its own builder, chat and git worktree, with code review and QA before anything is committed. A question someone asks me in Google Chat goes to a small read-only answer agent first. Nothing leaves my machine until I tap Ship or Send.</p>
       <div class="cast" aria-label="Agent roles">
         <span class="role r-watch">Watchers</span>
         <span class="role r-read">Readers</span>
@@ -338,6 +338,7 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
         <span class="role r-build">Builders</span>
         <span class="role r-check">code-review</span>
         <span class="role r-qa">QA agent</span>
+        <span class="role r-ask">Answer agent</span>
         <span class="role r-learn">Learner</span>
         <span class="role r-me">Me</span>
       </div>
@@ -345,7 +346,7 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
         <div><b>2 builders at once</b><span>Each with its own chat, session and worktree</span></div>
         <div><b>Review and QA, enforced</b><span>Checked in code before every commit</span></div>
         <div><b>One tap to ship</b><span>Commit, replies and PR, in that order</span></div>
-        <div><b>Claude Agent SDK</b><span>Opus plans and builds, Sonnet checks</span></div>
+        <div><b>Claude Agent SDK</b><span>Opus plans and builds, Sonnet checks and answers questions</span></div>
       </div>
     </div>
   </div>
@@ -355,11 +356,11 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
       <div class="head">
         <div class="eyebrow">How it works</div>
         <h2>One working day, end to end</h2>
-        <p class="lede">Press Play for a 12-step walk through one day, about a minute. Each step lights up the parts involved and moves along the arrows that carry the work. The dark boxes are the two places I come in.</p>
+        <p class="lede">Press Play for a 13-step walk through one day, about a minute. Each step lights up the parts involved and moves along the arrows that carry the work. The dark boxes are where I come in.</p>
       </div>
       <figure class="flow-fig" id="flow-fig">
         <div class="flow-scroll">
-          <svg class="flow-svg" viewBox="0 0 1100 650" role="img" aria-label="Agent Hub's daily flow. Code reads the sources and the Brain plans the day. I approve the plan, and each item joins a queue that also takes new review comments and ai-ready tickets. Two builders work in their own chats and worktrees; code-review and the QA agent check each change, and a failure goes back to the builder. The result waits in its chat until I tap Ship, which commits, posts the replies and opens the PR. Watchers follow the PR, send new comments back into the same chat and news to the Brain. Once a day the learner turns reviewers' comments into lessons that code-review checks. At 18:30 the Brain writes the notebook for tomorrow.">
+          <svg class="flow-svg" viewBox="0 0 1100 720" role="img" aria-label="Agent Hub's daily flow. Code reads the sources and the Brain plans the day. I approve the plan, and each item joins a queue that also takes new review comments and ai-ready tickets. Two builders work in their own chats and worktrees; code-review and the QA agent check each change, and a failure goes back to the builder. The result waits in its chat until I tap Ship, which commits, posts the replies and opens the PR. Watchers follow the PR, send new comments back into the same chat and news to the Brain. A question someone asks me in Google Chat goes to the answer agent, whose reply waits for my Send. Once a day the learner turns reviewers' comments into lessons that code-review checks. At 18:30 the Brain writes the notebook for tomorrow.">
             <defs>
               <marker id="fa" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="fa-m"/></marker>
               <marker id="fa-on" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="fa-on-m"/></marker>
@@ -385,6 +386,8 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
             <g class="fe" data-e="reviews"><path d="M895,440 V560 H714"/><text x="805" y="552" text-anchor="middle">reviewers' comments</text></g>
             <g class="fe" data-e="lesson"><path d="M540,560 H389"/><text x="464" y="552" text-anchor="middle">writes a lesson</text></g>
             <g class="fe dash" data-e="lessons"><path d="M300,530 V284"/><text x="310" y="486">checked on every diff</text></g>
+            <g class="fe" data-e="ask"><path d="M960,440 V626"/><text x="970" y="540">a question in Chat</text></g>
+            <g class="fe" data-e="reply"><path d="M810,660 H714"/><text x="762" y="652" text-anchor="middle">reply draft</text></g>
 
             <!-- row 1: the morning -->
             <g class="fn r-code" data-n="src"><rect x="20" y="60" width="170" height="60" rx="12"/><text class="t" x="105" y="87" text-anchor="middle">Sources</text><text class="s" x="105" y="105" text-anchor="middle">Jira, Bitbucket, git, Chat</text></g>
@@ -404,6 +407,9 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
             <!-- row 4: learning -->
             <g class="fn r-learn" data-n="lessons"><rect x="215" y="530" width="170" height="60" rx="12"/><text class="t" x="300" y="557" text-anchor="middle">Lessons</text><text class="s" x="300" y="575" text-anchor="middle">rules matched to files</text></g>
             <g class="fn r-learn" data-n="learner"><rect x="540" y="530" width="170" height="60" rx="12"/><text class="t" x="625" y="557" text-anchor="middle">Learner</text><text class="s" x="625" y="575" text-anchor="middle">Opus · once a day</text></g>
+            <!-- row 5: questions -->
+            <g class="fn r-ask" data-n="ask"><rect x="810" y="630" width="170" height="60" rx="12"/><text class="t" x="895" y="657" text-anchor="middle">Answer agent</text><text class="s" x="895" y="675" text-anchor="middle">Sonnet · read-only</text></g>
+            <g class="fn r-me me" data-n="sendreply"><rect x="540" y="630" width="170" height="60" rx="12"/><text class="t" x="625" y="657" text-anchor="middle">Me: Send reply</text><text class="s" x="625" y="675" text-anchor="middle">or Start builder</text></g>
 
             <g id="flow-dots-layer"></g>
           </svg>
@@ -419,7 +425,7 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
           <figcaption class="flow-cap" id="flow-cap" aria-live="polite">
             <div class="n">The whole flow</div>
             <h3>The plan along the top, the work below it, me in the dark boxes</h3>
-            <p>Read it like a snake: left to right along the top, back along the second row, out along the third. Watchers on the right bring new comments back into the same task, and the bottom row turns reviewers' comments into lessons.</p>
+            <p>Read it like a snake: left to right along the top, back along the second row, out along the third. Watchers on the right bring new comments back into the same task, the fourth row turns reviewers' comments into lessons, and the last row answers questions from Chat.</p>
           </figcaption>
         </div>
       </figure>
@@ -457,7 +463,9 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
       { n: ['ready', 'ship', 'out'], e: ['check', 'sends'], who: R('r-me', 'Me') + R('r-code', 'Agent Hub code'), title: 'I tap Ship',
         text: 'One tap commits only the listed files with the repo\'s hooks, merges any new commits on the branch first (never a force push), posts the replies and opens the PR with the team\'s reviewers. Each step also has its own button, or I type "ship it". Complete marks a task done as it stands.' },
       { n: ['out', 'watchers', 'queue', 'brain', 'builder'], e: ['polled', 'back', 'news', 'taskevt'], who: R('r-watch', 'Watchers') + R('r-brain', 'Brain'), title: 'Watchers follow the PR',
-        text: 'New comments on the PR come back into the same task chat. Review decisions, merges, failed pipelines and tasks that ask, fail or stall go to the Brain, which updates the plan in a short, fresh session. Routine pipeline news waits.' },
+        text: 'New comments on the PR come back into the same task chat. A comment or approval saying it can be merged completes the task by itself, a thank-you needs nothing, and a later comment about a problem opens the task again. Review decisions, merges, failed pipelines and tasks that ask, fail or stall go to the Brain, which updates the plan in a short, fresh session. Routine pipeline news waits.' },
+      { n: ['watchers', 'ask', 'sendreply'], e: ['ask', 'reply'], who: R('r-ask', 'Answer agent · Sonnet') + R('r-me', 'Me'), title: 'A question gets a quick answer',
+        text: 'When someone asks me to check something in Google Chat, the Brain hands it to the answer agent; I can also type one into Ask a question. It reads develop\'s code, the databases and the Chat thread, changes nothing, and writes an answer and a reply draft in a minute or two, for cents instead of a builder\'s dollars. I tap Send reply to answer in the thread, or Start builder with a ticket when it needs code.' },
       { n: ['watchers', 'learner', 'lessons', 'review'], e: ['reviews', 'lesson', 'lessons'], who: R('r-learn', 'Learner · Opus'), title: 'Every miss becomes a lesson',
         text: 'Once a day the learner reads the reviewers\' comments, works out what review should have caught each one, and writes a rule for the files it applies to. code-review checks every later diff against it, so the same mistake is not made twice.' },
       { n: ['brain', 'src'], e: ['notebook'], who: R('r-brain', 'Brain'), title: 'The day wraps up',
@@ -575,7 +583,7 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
           <div class="src"><b>Google Chat &amp; Calendar</b><span>DMs, @mentions, today's meetings</span></div>
           <div class="src"><b>Git worktrees</b><span>Uncommitted and unpushed work</span></div>
           <div class="src"><b>PPL</b><span>My attendance day log</span></div>
-          <div class="src"><b>Postgres &amp; Chrome</b><span>Read-only DB queries, my signed-in browser</span></div>
+          <div class="src"><b>Postgres &amp; Chrome</b><span>Read-only DB queries through one db_query tool, my signed-in browser</span></div>
         </div>
         <div class="link" aria-hidden="true"><svg viewBox="0 0 36 24"><path d="M2 12h28m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="col hub">
@@ -583,6 +591,7 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
           <div class="lane"><span class="tag">Always on</span><div class="row"><span class="role r-watch">PR watcher</span><span class="role r-watch">Pipeline watcher</span><span class="role r-watch">Jira check</span><span class="role r-watch">Google scout</span><span class="role r-code">PPL check</span></div></div>
           <div class="lane"><span class="tag">Start of day</span><div class="row"><span class="role r-read">Readers</span><span class="role r-brain">Brain</span></div></div>
           <div class="lane"><span class="tag">Task chats · 2 at once</span><div class="row"><span class="role r-code">Queue</span><span class="role r-build">Builders</span><span class="role r-check">code-review</span><span class="role r-qa">QA agent</span></div></div>
+          <div class="lane"><span class="tag">Questions · 1 at a time</span><div class="row"><span class="role r-ask">Answer agent</span><span class="role r-code">db_query</span></div></div>
           <div class="lane"><span class="tag">Once a day</span><div class="row"><span class="role r-learn">Learner</span><span class="role r-code">Lessons store</span></div></div>
           <div class="lane gate"><span class="tag">Posting gate</span><p>Checks every tool call before it runs. Agents' outward actions are blocked; Agent Hub sends only after my tap.</p></div>
         </div>
@@ -640,11 +649,11 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
         <div class="step me">
           <div class="num" aria-hidden="true"></div>
           <div class="what"><div class="who"><span class="role r-me">Me</span><span class="role r-code">Agent Hub code</span></div><h3>I ship</h3><p>I read the task card, look at the changes, edit a reply if I want, and tap <span class="youtap">Ship</span>. Agent Hub commits, pushes, posts the replies and opens the PR. No agent is involved in the send.</p></div>
-          <div class="out"><b>Also here</b>Tell the team in Google Chat, Complete, remove the worktree after a merge</div>
+          <div class="out"><b>Also here</b>Tell the team in Google Chat, Complete, bring the changes to my own checkout, remove the worktree after a merge</div>
         </div>
         <div class="step">
           <div class="num" aria-hidden="true"></div>
-          <div class="what"><div class="who"><span class="role r-watch">Watchers</span><span class="role r-brain">Brain</span></div><h3>Follow up</h3><p>New comments go back into their task chat. Only news that can change the plan reaches the Brain, and each update gets a short, fresh Brain session instead of one long one that carries old beliefs.</p></div>
+          <div class="what"><div class="who"><span class="role r-watch">Watchers</span><span class="role r-brain">Brain</span></div><h3>Follow up</h3><p>New comments go back into their task chat; an "OK to merge" completes the task, and a later problem opens it again. Only news that can change the plan reaches the Brain, and each update gets a short, fresh Brain session instead of one long one that carries old beliefs.</p></div>
           <div class="out"><b>Wakes the Brain</b>Approvals, change requests, merges, failed pipelines, tasks that ask or fail, new tickets</div>
         </div>
         <div class="step">
@@ -688,9 +697,10 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
             <div><b>Complete</b><span>Marks the task done as it stands. Nothing is sent, anything left is named, and new comments still reopen it.</span></div>
             <div><b>Try again · Start fixing</b><span>Restarts a failed task, or turns an investigation into a fix.</span></div>
             <div><b>Remove worktree</b><span>After a merge. Refused if anything uncommitted would be lost.</span></div>
+            <div><b>Bring changes to my checkout</b><span>Puts the task's branch and its files into my own checkout in seconds, to run or test there. It stops if my checkout has changes, unless I say to stash them. From a terminal: <code>node scripts/to-local.mjs FM-1234</code>.</span></div>
           </div>
           <div class="cmds" aria-label="Typed commands">
-            <span class="cmd">commit and push</span><span class="cmd">post the reply</span><span class="cmd">open the PR</span><span class="cmd">ship it</span><span class="cmd">tell the team</span><span class="cmd">mark it done</span>
+            <span class="cmd">commit and push</span><span class="cmd">post the reply</span><span class="cmd">open the PR</span><span class="cmd">ship it</span><span class="cmd">tell the team</span><span class="cmd">mark it done</span><span class="cmd">bring changes to local</span>
           </div>
           <p class="tok-note">The same actions, typed in the task's chat. Anything longer goes to the builder as an instruction.</p>
         </div>
@@ -744,10 +754,10 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
         <p class="lede">Plain code polls the sources all day. New work goes straight into the queue; news that can change the plan goes to the Brain.</p>
       </div>
       <div class="grid">
-        <div class="card"><span class="role r-watch" style="align-self:flex-start">PR watcher</span><span class="every">every 5 min · my open PRs</span><ul><li>New comments start or join that PR's task chat</li><li>Approvals, change requests and merges go to the Brain</li><li>A merge marks the task done</li></ul></div>
-        <div class="card"><span class="role r-watch" style="align-self:flex-start">Pipeline watcher</span><span class="every">every 3 min · my PRs' pipelines</span><ul><li>Resumes a halted pipeline by itself</li><li>Reads the failing step's log</li><li>Preview link up or down; stuck over 45 min</li></ul></div>
+        <div class="card"><span class="role r-watch" style="align-self:flex-start">PR watcher</span><span class="every">every 5 min · my open PRs</span><ul><li>Comments that ask for work start or join that PR's task chat</li><li>"OK to merge" or an approval completes the task; a thank-you needs nothing</li><li>A later comment about a problem opens a done task again</li><li>Approvals, change requests and merges go to the Brain; a merge marks the task done</li></ul></div>
+        <div class="card"><span class="role r-watch" style="align-self:flex-start">Pipeline watcher</span><span class="every">every 3 min · my PRs' pipelines</span><ul><li>Resumes a halted pipeline by itself, even when Bitbucket shows its build as stopped</li><li>Reads the failing step's log</li><li>Preview link up or down; stuck over 45 min</li></ul></div>
         <div class="card"><span class="role r-watch" style="align-self:flex-start">Jira check</span><span class="every">every 5 min · my tickets</span><ul><li>A ticket labelled ai-ready starts a task chat by itself</li><li>Any other new ticket waits for Start, Investigate first or Not now</li></ul></div>
-        <div class="card"><span class="role r-watch" style="align-self:flex-start">Google scout</span><span class="every">every 5 min</span><ul><li>New Chat DMs and @mentions</li><li>Secrets in messages are hidden before any agent sees them</li></ul></div>
+        <div class="card"><span class="role r-watch" style="align-self:flex-start">Google scout</span><span class="every">every 5 min</span><ul><li>New Chat DMs and @mentions</li><li>Secrets in messages are hidden before any agent sees them</li><li>A question for me goes to the answer agent, through the Brain</li></ul></div>
         <div class="card"><span class="role r-code" style="align-self:flex-start">PPL check</span><span class="every">every 2 h</span><ul><li>Notices when the PPL sign-in expires</li><li>Needs you shows a sign-in card</li></ul></div>
       </div>
       <div class="funnel">
@@ -809,7 +819,8 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
         <div class="gate-card"><h3>Posting</h3><div class="ok-no"><div class="yes"><b>Builders may</b>Read Bitbucket, Jira and Chat; change code in their own worktree; write reply drafts and a report</div><div class="no"><b>Blocked</b>git commit and push, PR comments, Chat messages, Jira changes, worklogs, PPL: Agent Hub sends these after my tap</div></div></div>
         <div class="gate-card"><h3>My browser</h3><div class="ok-no"><div class="yes"><b>Agents may</b>Open, read and screenshot any page in my signed-in Chrome</div><div class="no"><b>Only on test sites</b>Clicking, typing and scripts: previews, the design demo and localhost only</div></div></div>
         <div class="gate-card"><h3>Databases</h3><div class="ok-no"><div class="yes"><b>Runs without asking</b>One plain SELECT, WITH or EXPLAIN per query, production included</div><div class="no"><b>Asks or blocked</b>Anything that writes; on production it asks me first</div></div></div>
-        <div class="gate-card"><h3>Tools in a task</h3><div class="ok-no"><div class="yes"><b>Builders get</b>Staging, the Postgres databases and Playwright; Jira through Agent Hub's own read-only tool</div><div class="no"><b>Left out</b>Every other MCP server and all claude.ai connectors, which also keeps each session small</div></div></div>
+        <div class="gate-card"><h3>Tools in a task</h3><div class="ok-no"><div class="yes"><b>Builders get</b>db_query, one read-only tool over staging and the Postgres databases, each started on its first query; Playwright, added when the QA agent starts; Jira through Agent Hub's own read-only tool</div><div class="no"><b>Left out</b>Every other MCP server and all claude.ai connectors. None of these servers start with the session (measured: 30.9 s to start with all of them, 2.4 s with none)</div></div></div>
+        <div class="gate-card"><h3>Answer agent</h3><div class="ok-no"><div class="yes"><b>May</b>Read develop's code, the databases, the Chat thread and Jira</div><div class="no"><b>Blocked</b>Changing files and posting anything; its reply goes out only when I tap Send reply</div></div></div>
         <div class="gate-card"><h3>Identity &amp; secrets</h3><div class="ok-no"><div class="yes"><b>Built in</b>My Jira account id is pinned; Bitbucket calls go through a helper that signs them</div><div class="no"><b>Never</b>Agents never print tokens or type passwords</div></div></div>
         <div class="gate-card"><h3>Shared installs</h3><div class="ok-no"><div class="yes"><b>Agents may</b>Use the shared node_modules linked into their worktree</div><div class="no"><b>Blocked</b>npm install into the shared copy; removing a worktree removes only the link</div></div></div>
       </div>
@@ -821,7 +832,7 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
       <div class="head">
         <div class="eyebrow">Models</div>
         <h2>The strongest model where code is written or a plan is made</h2>
-        <p class="lede">Planning, building and learning get Opus. The checks run as Sonnet sub-agents with a fresh context, so they don't inherit the builder's reasoning. Reading and watching is plain code.</p>
+        <p class="lede">Planning, building and learning get Opus. The checks run as Sonnet sub-agents with a fresh context, so they don't inherit the builder's reasoning. Questions get a Sonnet answer agent of their own. Reading and watching is plain code.</p>
       </div>
       <div class="tbl">
         <table>
@@ -831,6 +842,7 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
             <tr><td><span class="role r-build">Builder</span></td><td class="m">Opus</td><td>Change code in its worktree, run the checks, hand in a report</td><td class="why">Writes the code reviewers will read</td></tr>
             <tr><td><span class="role r-check">code-review</span></td><td class="m">Sonnet</td><td>Review the diff against the lessons for its files</td><td class="why">A second pair of eyes, run by the builder as a sub-agent</td></tr>
             <tr><td><span class="role r-qa">QA agent</span></td><td class="m">Sonnet</td><td>Run verify, drive the app, check it against the database</td><td class="why">Careful testing with a fresh context</td></tr>
+            <tr><td><span class="role r-ask">Answer agent</span></td><td class="m">Sonnet</td><td>Read code on develop, the databases and the Chat thread; write an answer and a reply draft</td><td class="why">A question needs reading, not building: cents, not a $5–8 investigation</td></tr>
             <tr><td><span class="role r-learn">Learner</span></td><td class="m">Opus</td><td>Read code and reviews, write lessons</td><td class="why">Its rules steer every later review</td></tr>
             <tr><td><span class="role r-read">Readers, watchers</span></td><td class="m">code</td><td>Read and poll Jira, Bitbucket, git, Google, PPL</td><td class="why">No tokens until something happens</td></tr>
             <tr><td><span class="role r-code">Queue, Ship</span></td><td class="m">code</td><td>Start tasks, commit, push, post, open PRs</td><td class="why">What goes out is never an agent's call</td></tr>
@@ -947,19 +959,22 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
         <div class="list">
           <div><b>Shared node_modules</b><span class="delta">~10 min → instant</span><p>Builders don't run <code>npm ci</code>. Each worktree links to one install per lock file, prepared in the background. My own checkout is never touched.</p></div>
           <div><b>A dev server per worktree</b><span class="delta">tests the right code</span><p>QA starts this worktree's own Vite on its own port, so it tests the builder's change and not my main checkout on localhost:5173.</p></div>
-          <div><b>Smaller sessions</b><span class="delta">fewer tokens</span><p>Sub-agents run on Sonnet, QA runs once at the end instead of after every fix, and a builder loads only the MCP servers it needs.</p></div>
-          <div><b>Survives restarts and limits</b><span class="delta">self-healing</span><p>A task cut off by a restart is queued again. A task that hits a usage limit waits while <code>cswap</code> switches accounts, then carries on.</p></div>
+          <div><b>Tools load when needed</b><span class="delta">30.9 s → 2.4 s to start</span><p>A session starts without its MCP servers. A database starts on its first <code>db_query</code> (about 4 s, then half a second a query) and is shared by every session; Playwright joins when the QA agent starts.</p></div>
+          <div><b>Long chats start fresh</b><span class="delta">no $2–15 reload</span><p>A task chat past 150k tokens that was quiet for an hour goes on in a new session from Agent Hub's summary of the task, instead of re-reading the whole conversation with every message.</p></div>
+          <div><b>Smaller sessions</b><span class="delta">fewer tokens</span><p>Sub-agents run on Sonnet, QA runs once at the end instead of after every fix, and a question goes to the answer agent instead of a builder.</p></div>
+          <div><b>Survives restarts and limits</b><span class="delta">self-healing</span><p>A task cut off by a restart is queued again. A task that hits a usage limit waits while <code>cswap</code> switches accounts, then carries on. A worktree removed by clean-up comes back on its branch when its chat is used again.</p></div>
           <div><b>Knows what I did by hand</b><span class="delta">no double commits</span><p>When I commit a task's files myself, Agent Hub notices on its next start and shows the commit on the card.</p></div>
           <div><b>Never posts twice</b><span class="delta">safe retries</span><p>A Bitbucket write is retried only when the connection never opened, so a timeout can't post the same reply twice.</p></div>
+          <div><b>Honest alerts</b><span class="delta">no false alarms</span><p>A network drop while checking the Bitbucket login is reported as a network drop, not as a missing login.</p></div>
         </div>
         <div class="stack">
           <div>Server</div><div>Node.js, Express, server-sent events</div>
           <div>Agents</div><div>Claude Agent SDK sessions, in-process MCP tools with zod schemas, PreToolUse hooks</div>
           <div>App</div><div>Vue 3 and Quasar, installable PWA, web push</div>
           <div>Storage</div><div>JSON files: chats, tasks, day notebooks, lessons, audit log</div>
-          <div>Tests</div><div><code>node --test</code>: 34 tests: the task flow, the commit gate and messages, Complete, the posting filter, the plan, lessons, Bitbucket retries</div>
+          <div>Tests</div><div><code>node --test</code>: 65 tests: the task flow, the commit gate and messages, Complete, the posting filter, the plan, lessons, Bitbucket retries, the answer agent, OK to merge, fresh sessions, bring to local, db_query</div>
           <div>Startup</div><div>Windows scheduled task on sign-in, unlock and wake</div>
-          <div>Connects to</div><div>Bitbucket API, Jira API, Google Chat and Calendar, PPL, Postgres MCP, Claude in Chrome, Playwright</div>
+          <div>Connects to</div><div>Bitbucket API, Jira API, Google Chat and Calendar, PPL, Postgres MCP (through db_query), Claude in Chrome, Playwright</div>
         </div>
       </div>
     </div>
@@ -998,6 +1013,12 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
         <h2>Just added, and what comes next</h2>
       </div>
       <div class="grid">
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Answer agent</h3><p>Questions from Google Chat get a read-only Sonnet agent first: an answer and a reply draft I send to the thread with one tap, or Start builder when it needs code.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>OK to merge closes the task</h3><p>When a reviewer says it can be merged, the PR's task completes without me telling it. A later comment about a problem opens the same chat again.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Long chats start fresh</h3><p>After an hour quiet and past 150k tokens, a task chat goes on in a new session from Agent Hub's summary, so a follow-up doesn't pay to re-read everything.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Bring changes to my checkout</h3><p>From the card's menu, by typing it in the chat, or with <code>scripts/to-local.mjs</code>: the task's branch and files land in my own checkout in seconds.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Tools load when needed</h3><p>Sessions start without MCP servers (30.9 s → 2.4 s). Databases start on their first query, Playwright when QA starts.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Fewer stuck tasks</h3><p>A removed worktree comes back when its chat is used, halted pipelines are resumed, and a network drop is no longer reported as a missing Bitbucket login.</p></div>
         <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>The Brain plans the day again</h3><p>Plan items with triage notes become task chats when I tap Approve plan. The Brain hears only what can change the plan.</p></div>
         <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Ship, Tell the team, Complete</h3><p>One tap for everything still waiting, a Google Chat post for a new PR, and a way to close a task as it stands.</p></div>
         <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Commit messages the hook accepts</h3><p>Checked and corrected before the commit: the type first, <code>tenant=</code> moved to the PR title, <code>#time 1h 30m</code>.</p></div>
