@@ -151,6 +151,8 @@ app.post('/api/chats/:id/messages', wrap(async req => {
   const back = await agent.ensureFolder(req.params.id)
   if (back) agent.postItem(req.params.id, `**Agent Hub** · This chat's worktree was removed earlier. It is back at the same place on its branch ${back}, so the conversation carries on.`)
   if (!images.length && await tasks.command(req.params.id, text)) return { ok: true, handled: true }
+  // a task chat with a long conversation that went quiet goes on in a new session from Agent Hub's summary
+  await tasks.freshIfStale(req.params.id).catch(e => console.warn(`fresh session for ${req.params.id}:`, e.message))
   return agent.send(req.params.id, text, images)
 }))
 app.post('/api/chats/:id/stop', wrap(req => agent.stop(req.params.id)))

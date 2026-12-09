@@ -40,6 +40,9 @@ const cfg = {
   subagentModel: 'sonnet', // the qa agent and code-review's reviewers
   // the MCP servers a task session gets (the user's and the repo's); claude.ai connectors are left out
   mcp: ['staging', 'postgres', 'postgres_fams_prod', 'postgres_tadweer', 'postgres_iwmp', 'postgres_iwmp_prod', 'playwright'],
+  // a task chat quiet this long whose conversation passed freshAboveTokens goes on in a new session (freshIfStale)
+  freshAfterMinutes: 60,
+  freshAboveTokens: 150_000,
   // the answer agent: a question from Google Chat answered read-only on develop before any builder (see "asks")
   askModel: 'claude-sonnet-5-5',
   askMaxTurns: 40, // steps per turn; it hands back "needs a builder" when that is not enough
@@ -440,6 +443,9 @@ async function launch (t) {
       if (t.onRemote) catchUp = await git.catchUp(t.worktree, repo.remote, t.branch).catch(() => null)
     }
     const first = !chat.started
+    // a long conversation that went quiet: this round starts a new session from Agent Hub's summary (first stays
+    // false, so the prompt is the follow-up one)
+    if (!first) await freshIfStale(chat.id).catch(e => log(t, `Could not start a new session, so it carries on in the old one: ${e.message}`))
     if (!first) log(t, t.runKind === 'comments' ? `Working on ${t.runComments.length} new comment(s)` : 'Working again')
     changed()
     agent.send(chat.id, prompt(t, { first, catchUp }))
@@ -1102,6 +1108,56 @@ function watchLong () {
       changed()
     }
   }
+}
+
+// ---------- a new session for a long task chat that went quiet ----------
+//
+// Every step of a session re-reads its whole conversation. After a task's first round that is 200-300k tokens, and
+// after an hour the cached copy has expired too, so a later round (new review comments, "check now") paid $2-15 for a
+// few steps. Instead, when the chat has been quiet over freshAfterMinutes and its conversation passed freshAboveTokens,
+// the next turn starts a new session in the same worktree with a summary Agent Hub writes from the task's record (no
+// model call). Inside the hour, or below the size, the session carries on, so a follow-up question keeps everything.
+
+export async function freshIfStale (chatId) {
+  const t = taskOfChat(chatId)
+  const chat = agent.getChat(chatId)
+  if (!t || t.kind === 'ask' || !chat?.started || !cfg.freshAfterMinutes || ['running', 'waiting'].includes(chat.status)) return false
+  const { tokens, at } = agent.contextOf(chatId)
+  const quiet = Date.now() - at
+  if (!at || quiet < cfg.freshAfterMinutes * 60e3 || tokens < cfg.freshAboveTokens) return false
+  const said = (await agent.history(chatId).catch(() => [])).filter(i => i.kind === 'user' && !i.sub).slice(-3).map(i => clip(i.text, 400))
+  if (!await agent.freshSession(chatId)) return false
+  agent.introForNextTurn(chatId, freshSummary(t, { tokens, quiet, said }))
+  log(t, `New session: the old one had reached ${Math.round(tokens / 1000)}k tokens and was quiet for ${duration(quiet)}, so it goes on from Agent Hub's summary`)
+  changed()
+  return true
+}
+
+const duration = ms => ms < 2 * 3600e3 ? `${Math.round(ms / 60e3)} min` : ms < 2 * 864e5 ? `${Math.round(ms / 3600e3)} h` : `${Math.round(ms / 864e5)} days`
+
+// What the new session starts from: the task, its last report, what was committed and posted, and the last messages
+export function freshSummary (t, { tokens = 0, quiet = 0, said = [] } = {}) {
+  const r = t.result || {}
+  const key = ticketOf(t)
+  const replies = r.replies || []
+  return [
+    `This task goes on in a new session. The earlier one had grown to about ${Math.round(tokens / 1000)}k tokens and was quiet for ${duration(quiet)}, so instead of the whole conversation you get this summary of Agent Hub's record. The worktree is the same: your changes and commits are all there (git status, git log, git diff). Read again only what the next step needs. Your instructions and the rules are unchanged.\n`,
+    `Task: ${t.title}`,
+    t.pr ? `PR #${t.pr}${t.prUrl ? ` (${t.prUrl})` : ''}, source branch ${t.branch}` : t.branch ? `Branch: ${t.branch}` : '',
+    key ? `Ticket ${key} (${config.jira.site}/browse/${key}): read it with jira_issue if you need it` : '',
+    t.mode === 'investigate' ? 'Mode: investigate only, no code change' : '',
+    t.brief ? `Brief:\n${clip(t.brief, 1500)}` : '',
+    r.status ? `Your last report (${r.status}${r.at ? `, ${new Date(r.at).toLocaleString('en-GB')}` : ''}): ${r.summary || ''}` : 'No report yet.',
+    ...(r.points || []).map(p => `- [${p.verdict}] ${p.point}: ${clip(p.note, 300)}`),
+    r.review ? `code-review: ${clip(r.review.summary, 300)}` : '',
+    r.qa ? `QA ${r.qa.status}: ${clip(r.qa.summary, 300)}` : '',
+    r.files?.length ? `Files in that report: ${r.files.join(', ')} (${r.committed ? `committed as ${r.committed}` : 'not committed yet'})` : '',
+    t.commits?.length ? `Pushed by Agent Hub: ${t.commits.map(c => `${c.sha} "${clip(c.message, 120)}"`).join('; ')}` : '',
+    replies.length ? `Reply drafts: ${replies.filter(x => x.postedAt).length} of ${replies.length} posted` : '',
+    t.status === 'question' && r.question ? `Your open question to the user: ${clip(r.question, 500)}` : '',
+    t.log?.length ? `Recent events: ${t.log.slice(-6).map(l => l.text).join(' · ')}` : '',
+    said.length ? `The last messages in this chat, oldest first:\n${said.map(s => `> ${s}`).join('\n')}` : ''
+  ].filter(x => x !== '').join('\n')
 }
 
 // ---------- asks: a question from Google Chat, answered before any builder ----------

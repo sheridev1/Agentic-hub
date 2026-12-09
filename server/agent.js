@@ -198,7 +198,8 @@ const JIRA_NOTE = config.jira.accountId
 export const summarize = (name, input = {}) =>
   String(input.command ?? input.file_path ?? input.pattern ?? input.description ?? input.url ?? input.query ?? input.sql ?? input.prompt ?? JSON.stringify(input)).slice(0, 160)
 
-const cleanText = t => t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').replace(/<\/?command-(name|message|args)>/g, ' ').trim()
+// Agent Hub's summary at the start of a new session (introForNextTurn) is for the session, not the chat page
+const cleanText = t => t.replace(/<agent-hub-summary>[\s\S]*?<\/agent-hub-summary>/g, '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').replace(/<\/?command-(name|message|args)>/g, ' ').trim()
 const blockText = c => typeof c === 'string' ? c : (c || []).map(b => b.type === 'text' ? b.text : `[${b.type}]`).join('\n')
 
 const toItems = m => {
@@ -468,7 +469,7 @@ function start (chat) {
       ...(usesChrome(chat) ? { extraArgs: { chrome: null } } : {}), // Claude in Chrome: the user's own browser
       ...(chat.worktree ? { projectConfigRoot: repo.path } : {}),
       ...(Object.keys(mcpServers).length ? { mcpServers } : {}),
-      ...(chat.started ? { resume: chat.id } : { sessionId: chat.id }),
+      ...(chat.started ? { resume: sessionOf(chat) } : { sessionId: sessionOf(chat) }),
       ...(!chat.started && chat.forkFrom ? { resume: chat.forkFrom, forkSession: true } : {})
     }
   })
@@ -509,6 +510,9 @@ function onMessage (id, rt, m) {
   if (!getChat(id)?.started && ['assistant', 'user', 'result'].includes(m.type)) update(id, { started: true })
   const isPromptEcho = m.type === 'user' && !m.parent_tool_use_id && !(Array.isArray(m.message?.content) && m.message.content.some(b => b.type === 'tool_result'))
   if (isPromptEcho) return
+  // the conversation's size: what the session's own last step read (sub-agents run in their own context)
+  const u = m.type === 'assistant' && !m.parent_tool_use_id && m.message?.usage
+  if (u) rt.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0)
   const items = toItems(m)
   if (items.length) emit('items', { chatId: id, items })
   if (m.type === 'result') onResult(id, rt, m)
@@ -529,7 +533,7 @@ function onResult (id, rt, m) {
   const text = ok ? m.result || '' : (m.errors || []).join('\n') || m.result || m.subtype
   const stopped = rt.stopped
   rt.stopped = false
-  update(id, { status: rt.pending ? 'running' : ok || stopped ? 'idle' : 'error', costUsd: (chat.costUsd || 0) + delta, lastText: (stopped ? 'Stopped' : text).slice(0, 200) })
+  update(id, { status: rt.pending ? 'running' : ok || stopped ? 'idle' : 'error', costUsd: (chat.costUsd || 0) + delta, lastText: (stopped ? 'Stopped' : text).slice(0, 200), lastTurnAt: Date.now(), ...(rt.context ? { contextTokens: rt.context } : {}) })
   rt.q.mcpServerStatus().then(s => update(id, { mcp: mcpList(s) }), () => {})
   const k = kindOf(chat)
   const title = ok && k.update ? k.update : `${ok ? 'Done' : 'Failed'}: ${chat.title}`
@@ -551,8 +555,10 @@ export function send (id, text, images = []) {
   if (toldNoBudget) update(id, { toldNoBudget: true })
   const note = chat.pendingNote // what Agent Hub did in this chat since the last turn (noteForNextTurn)
   if (note) update(id, { pendingNote: '' })
+  const intro = chat.pendingIntro // a new session's summary of the old one (introForNextTurn)
+  if (intro) update(id, { pendingIntro: '' })
   // what the session reads; the chat shows only text
-  const said = [toldNoBudget && NO_BUDGET_MESSAGE, note && `[Agent Hub, not the user] Since your last turn: ${note}`, text].filter(Boolean).join('\n\n')
+  const said = [intro && `<agent-hub-summary>\n[Agent Hub, not the user]\n${intro}\n</agent-hub-summary>`, toldNoBudget && NO_BUDGET_MESSAGE, note && `[Agent Hub, not the user] Since your last turn: ${note}`, text].filter(Boolean).join('\n\n')
   const content = images.length
     ? [...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), { type: 'text', text: said }]
     : said
@@ -664,6 +670,50 @@ export async function reconnectMcpEverywhere (name, { chatId, restart = false } 
 
 // Something Agent Hub did in a chat outside the session (a commit, a posted reply): the session reads it at the start
 // of its next turn, so it does not work from a stale picture.
+// ---------- a new session for a long chat that went quiet (tasks.js freshIfStale) ----------
+
+// The Claude session a chat runs in: its own id, until freshSession gives it a new one (the old ids stay in sessions,
+// so the chat page still shows them)
+const sessionOf = chat => chat.sessionId || chat.id
+
+// How big the chat's conversation is (tokens the last step read) and when its last turn ended. Recorded after each
+// turn; for a chat from before that, read once from the end of its session file.
+export function contextOf (id) {
+  const chat = getChat(id)
+  if (!chat) return { tokens: 0, at: 0 }
+  if (chat.contextTokens) return { tokens: chat.contextTokens, at: chat.lastTurnAt || 0 }
+  const file = path.join(os.homedir(), '.claude', 'projects', chat.cwd.replace(/[^A-Za-z0-9]/g, '-'), `${sessionOf(chat)}.jsonl`)
+  let tokens = 0
+  let at = 0
+  try {
+    const lines = fs.readFileSync(file, 'utf8').trimEnd().split('\n')
+    for (let i = lines.length - 1; i >= 0 && !tokens; i--) {
+      if (!lines[i].includes('"usage"')) continue
+      const m = JSON.parse(lines[i])
+      const u = m.type === 'assistant' && m.message?.usage
+      if (u) { tokens = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0); at = Date.parse(m.timestamp) || 0 }
+    }
+  } catch {}
+  if (tokens) update(id, { contextTokens: tokens, lastTurnAt: chat.lastTurnAt || at })
+  return { tokens, at: chat.lastTurnAt || at }
+}
+
+// Close the chat's session and start the next turn in a new one, in the same folder (the old one stays readable)
+export async function freshSession (id) {
+  const chat = getChat(id)
+  if (!chat) throw httpError(404, 'Chat not found')
+  if (!chat.started) return false
+  if (['running', 'waiting'].includes(chat.status)) throw httpError(409, 'The chat is working; a new session starts only between turns')
+  await close(id)
+  update(id, { sessions: [...new Set([...(chat.sessions || []), sessionOf(chat)])], sessionId: randomUUID(), started: false, forkFrom: undefined, contextTokens: 0 })
+  return true
+}
+
+// Text the next turn starts with (a new session's summary), kept out of what the chat page shows
+export function introForNextTurn (id, text) {
+  if (getChat(id)) update(id, { pendingIntro: text })
+}
+
 export function noteForNextTurn (id, text) {
   const chat = getChat(id)
   if (chat) update(id, { pendingNote: [chat.pendingNote, text].filter(Boolean).join(' ') })
@@ -744,9 +794,10 @@ export async function createChat ({ title = '', repo: repoName, model, permissio
 export function forkChat (id) {
   const src = getChat(id)
   if (!src) throw httpError(404, 'Chat not found')
-  const forkFrom = src.started ? src.id : src.forkFrom
+  const forkFrom = src.started ? sessionOf(src) : src.forkFrom
   if (!forkFrom) throw httpError(400, 'Nothing to fork yet — send a message first')
-  const chat = { ...src, id: randomUUID(), title: `${src.title} (fork)`, ownsWorktree: false, forkFrom, started: false, status: 'idle', costUsd: 0, lastText: '', createdAt: Date.now(), updatedAt: Date.now() }
+  // the fork's own session takes its id; the source's earlier sessions stay readable above it
+  const chat = { ...src, id: randomUUID(), sessionId: undefined, title: `${src.title} (fork)`, ownsWorktree: false, forkFrom, started: false, status: 'idle', costUsd: 0, lastText: '', createdAt: Date.now(), updatedAt: Date.now() }
   chats.unshift(chat)
   persist()
   emit('chat', chat)
@@ -768,10 +819,16 @@ export async function deleteChat (id, force) {
 export async function history (id) {
   const chat = getChat(id)
   if (!chat) throw httpError(404, 'Chat not found')
-  const sid = chat.started ? chat.id : chat.forkFrom
-  if (!sid) return []
-  const messages = await getSessionMessages(sid, { dir: chat.cwd })
-  return messages.flatMap(toItems).slice(-800)
+  const sid = chat.started ? sessionOf(chat) : chat.forkFrom
+  // a chat that went on in a new session (freshSession) shows its earlier sessions first, with a line between
+  const ids = [...new Set([...(chat.sessions || []), ...(sid ? [sid] : [])])]
+  const out = []
+  for (const [i, s] of ids.entries()) {
+    const items = (await getSessionMessages(s, { dir: chat.cwd }).catch(() => [])).flatMap(toItems)
+    if (i && items.length) out.push({ id: `session:${s}`, ts: items[0].ts, kind: 'text', text: '**Agent Hub** · New session from here. The conversation above was long and had gone quiet, so the builder carries on from Agent Hub\'s summary of it (the task, its last report, commits and replies, your last messages) instead of re-reading all of it.' })
+    out.push(...items)
+  }
+  return out.slice(-800)
 }
 
 export const diff = id => {
