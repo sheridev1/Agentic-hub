@@ -42,6 +42,13 @@ export async function issueText (key, comments = 5) {
 // One issue's fields (read-only), e.g. getIssue('FM-8314', ['assignee', 'status'])
 export const getIssue = (key, fields) => call(`/issue/${encodeURIComponent(key)}?fields=${fields.join(',')}`)
 
+// The moves the issue's workflow allows from where it is now (read-only): [{ id, name, to, category }]
+export const transitions = key => call(`/issue/${encodeURIComponent(key)}/transitions`)
+  .then(r => (r.transitions || []).map(t => ({ id: t.id, name: t.name, to: t.to?.name || t.name, category: t.to?.statusCategory?.key || '' })))
+
+// Move the issue (a write, as the token's owner): only from the user's own tap in Agent Hub.
+export const transition = (key, id) => call(`/issue/${encodeURIComponent(key)}/transitions`, { method: 'POST', body: { transition: { id: String(id) } } })
+
 // Who the token belongs to (read-only): Jira writes from Agent Hub show under this person.
 export const whoAmI = () => call('/myself').then(u => ({ name: u.displayName, accountId: u.accountId, isConfigured: u.accountId === config.jira.accountId }))
 

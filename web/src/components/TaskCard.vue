@@ -10,6 +10,26 @@
     <div class="text-caption text-muted q-mt-xs" style="overflow-wrap: anywhere">{{ checks }}</div>
     <div v-if="t.note && ['queued', 'offered'].includes(t.status)" class="text-caption q-mt-xs">{{ t.note }}</div>
     <div v-if="t.prState" class="text-caption q-mt-xs text-positive">PR {{ t.prState.toLowerCase() }}<template v-if="t.worktreeRemoved"> · worktree removed</template></div>
+    <div v-if="t.merge" class="row items-center no-wrap q-gutter-x-sm q-mt-xs text-caption">
+      <span class="ah-pill is-small" :class="t.merge.ready ? 'is-live' : ''" style="flex: none">{{ t.merge.ready ? 'Ready to merge' : 'Not ready to merge' }}</span>
+      <span class="col text-muted" style="min-width: 0; overflow-wrap: anywhere">{{ t.merge.ready ? `Approved by ${t.merge.approvals.join(', ')} · pipeline passed · merge it in Bitbucket` : t.merge.missing.join(' · ') }}</span>
+    </div>
+    <div v-if="t.ticketKey && t.jira" class="row items-center no-wrap q-gutter-x-sm q-mt-xs text-caption">
+      <a :href="jiraInfo?.url || '#'" target="_blank" style="flex: none">{{ t.ticketKey }}</a>
+      <span class="col ellipsis" :class="jiraErr ? 'text-negative' : 'text-muted'" style="min-width: 0">{{ jiraInfo ? `Jira: ${jiraInfo.status}` : jiraErr || 'Jira: loading…' }}</span>
+      <q-btn v-if="jiraInfo?.suggested" unelevated rounded dense no-caps size="sm" color="primary" class="q-px-sm" style="flex: none" :label="`Move to ${jiraInfo.suggested.to}`" :loading="busy === 'jira'" :disable="!!busy" @click="moveJira(jiraInfo.suggested)" />
+      <q-btn v-if="jiraInfo?.moves?.length || jiraErr" flat round dense size="sm" :icon="jiraErr ? 'refresh' : 'more_horiz'" class="ah-ghost" style="flex: none" :aria-label="jiraErr ? 'Reload Jira status' : 'Other Jira moves'" @click="jiraErr && loadJira()">
+        <q-menu v-if="!jiraErr" auto-close>
+          <q-list dense style="min-width: 240px">
+            <q-item-label header>Move {{ t.ticketKey }} to…</q-item-label>
+            <q-item v-for="m in jiraInfo.moves" :key="m.id" clickable :disable="!!busy" @click="moveJira(m)">
+              <q-item-section>{{ m.to }}</q-item-section>
+              <q-item-section v-if="m.name !== m.to" side class="text-caption">{{ m.name }}</q-item-section>
+            </q-item>
+          </q-list>
+        </q-menu>
+      </q-btn>
+    </div>
 
     <div v-if="open" class="q-mt-sm column q-gutter-y-sm ah-scrollbox" style="max-height: 46vh">
       <div v-if="t.brief" class="text-caption"><b>Brain's note:</b> {{ t.brief }}</div>
@@ -234,6 +254,26 @@ function removeWorktree () {
     cancel: { flat: true, noCaps: true },
     ok: { flat: true, noCaps: true, color: 'negative', label: 'Remove' }
   }).onOk(() => act('rm', 'remove-worktree'))
+}
+
+// the ticket's Jira status and moves, read when the card opens and again when the PR or the task's state changes
+const jiraInfo = ref(null)
+const jiraErr = ref('')
+function loadJira () {
+  if (!t.value.ticketKey || !t.value.jira) return
+  jiraErr.value = ''
+  api(`/api/tasks/${t.value.id}/jira`).then(x => { jiraInfo.value = x }).catch(e => { jiraInfo.value = null; jiraErr.value = `Jira: ${e.message}` })
+}
+watch(() => [t.value.id, t.value.pr, t.value.prState, t.value.status === 'offered'], loadJira, { immediate: true })
+
+function moveJira (m) {
+  $q.dialog({
+    title: `Move ${t.value.ticketKey} to ${m.to}?`,
+    message: `From ${jiraInfo.value?.status || 'its current status'} to ${m.to} in Jira (the "${m.name}" step). It shows under your name.${m.why ? `\n\nSuggested because ${m.why}.` : ''}`,
+    style: 'white-space: pre-wrap',
+    cancel: { flat: true, noCaps: true },
+    ok: { unelevated: true, noCaps: true, color: 'primary', label: `Move to ${m.to}` }
+  }).onOk(async () => { await act('jira', 'jira', { transition: String(m.id) }); loadJira() })
 }
 
 function complete () {

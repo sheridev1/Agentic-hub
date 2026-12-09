@@ -223,14 +223,27 @@ function send (x) {
     style: 'white-space: pre-wrap',
     cancel: { flat: true, noCaps: true, label: 'Cancel' },
     ok: { unelevated: true, noCaps: true, color: 'primary', label: TYPES[x.type].send }
-  }).onOk(async () => {
-    busy.value = x.id
-    try {
-      await post(`/api/brain/drafts/${x.id}/send`, { text: body })
-      editing.value = ''
-      $q.notify({ type: 'positive', message: x.type === 'git-push' ? 'Pushed' : x.type === 'git-commit-push' ? 'Committed and pushed' : x.type === 'jira-worklog' ? 'Time logged' : 'Sent' })
-    } catch (e) { fail(e) } finally { busy.value = '' }
-  })
+  }).onOk(() => sendNow(x, body))
+}
+
+async function sendNow (x, body, extra = {}) {
+  busy.value = x.id
+  try {
+    await post(`/api/brain/drafts/${x.id}/send`, { text: body, ...extra })
+    editing.value = ''
+    $q.notify({ type: 'positive', message: x.type === 'git-push' ? 'Pushed' : x.type === 'git-commit-push' ? 'Committed and pushed' : x.type === 'jira-worklog' ? 'Time logged' : 'Sent' })
+  } catch (e) {
+    // PPL refused the office check-in: no location, or not at that office. Offer to post it unverified.
+    if (e.status === 428 && x.type === 'ppl-day') {
+      $q.dialog({
+        title: 'Office location not confirmed',
+        message: `${e.message.replace(/^Not sent: /, '')}\n\nPost it anyway? PPL records it as not location-verified.`,
+        style: 'white-space: pre-wrap',
+        cancel: { flat: true, noCaps: true, label: 'Don\'t post' },
+        ok: { flat: true, noCaps: true, color: 'warning', label: 'Post without location' }
+      }).onOk(() => sendNow(x, body, { unverified: true }))
+    } else fail(e)
+  } finally { busy.value = '' }
 }
 
 // First Post asks where (a Chat space link or an email); later Posts go to the same place after a confirm.

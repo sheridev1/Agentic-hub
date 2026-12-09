@@ -148,7 +148,10 @@ const view = ({ runComments, newComments, ...t }) => ({
   working: busyChat(t),
   phaseLabel: busyChat(t) ? phaseLabel(t) : '',
   costUsd: Math.round((agent.getChat(t.chatId)?.costUsd || t.costUsd || 0) * 100) / 100,
-  canTellTeam: !!t.pr && !t.toldTeamAt && fs.existsSync(cfg.teamWebhookFile)
+  canTellTeam: !!t.pr && !t.toldTeamAt && fs.existsSync(cfg.teamWebhookFile),
+  merge: mergeState(t),
+  ticketKey: ticketOf(t),
+  jira: jira.hasToken()
 })
 
 export function status () {
@@ -773,9 +776,114 @@ agent.hooks.on('pr_closed', ({ pr, state, by }) => {
   for (const t of st.tasks.filter(x => x.pr === pr && x.status !== 'closed')) {
     Object.assign(t, { prState: state, status: t.status === 'running' ? t.status : 'done', doneAt: Date.now() })
     log(t, `PR #${pr} ${state.toLowerCase()}${by ? ` by ${by}` : ''}`)
+    // the Jira move after a merge waits on the card for the user's tap
+    const key = ticketOf(t)
+    if (state === 'MERGED' && key && jira.hasToken()) notify({ title: `PR #${pr} merged`, body: `${t.title}. Move ${key} in Jira from the task card.`, chatId: t.chatId })
   }
   changed()
 })
+
+// ---------- ready to merge, and the ticket's Jira status ----------
+
+// What the watchers know about the task's PR (approvals, change requests, the pipeline), read from the files they
+// write every few minutes, at most once every 5 seconds however many cards ask.
+let watchMemo = { at: 0 }
+const watched = () => {
+  if (Date.now() - watchMemo.at > 5e3) watchMemo = { at: Date.now(), pr: load('prwatch.json', {}).prs || {}, pipe: load('pipewatch.json', {}).prs || {} }
+  return watchMemo
+}
+// Ready to merge: approved (cfg.approvalsToMerge, 1 by default), no change request, the pipeline passed, and nothing of
+// the task's still waiting (uncommitted files, unposted replies, a builder at work). The user merges it in Bitbucket.
+export function mergeState (t) {
+  if (!t.pr || t.prState) return null
+  const w = watched()
+  const reviews = Object.values(w.pr[t.pr]?.reviews || {})
+  const approvals = reviews.filter(r => r.state === 'approved').map(r => r.name)
+  const changes = reviews.filter(r => r.state === 'changes_requested').map(r => r.name)
+  const pipe = w.pipe[t.pr]
+  const pipeline = pipe?.state || 'NONE'
+  const need = cfg.approvalsToMerge || 1
+  const r = t.result || {}
+  const missing = [
+    approvals.length < need && (approvals.length ? `${approvals.length} of ${need} approvals` : 'no approval yet'),
+    changes.length && `changes requested by ${changes.join(', ')}`,
+    pipeline !== 'SUCCESSFUL' && (pipeline === 'NONE' ? 'no pipeline yet' : `pipeline ${pipeline.toLowerCase()}`),
+    r.files?.length && !r.committed && 'changes not committed',
+    (r.replies || []).some(x => !x.postedAt) && 'replies not posted',
+    (busyChat(t) || ['running', 'queued'].includes(t.status)) && 'the builder is working'
+  ].filter(Boolean)
+  return { ready: !missing.length, approvals, missing, pipeline, pipelineUrl: pipe?.pipelineUrl || '' }
+}
+
+// Tell the user once when a PR becomes ready to merge (again after it stopped being ready, say a new commit)
+function watchReady () {
+  for (const t of st.tasks.filter(x => x.pr && !x.prState && LIVE.includes(x.status))) {
+    const m = mergeState(t)
+    if (m?.ready && !t.readyAt) {
+      t.readyAt = Date.now()
+      log(t, `Ready to merge: approved by ${m.approvals.join(', ')}, pipeline passed`)
+      notify({ title: `PR #${t.pr} is ready to merge`, body: `${t.title}: approved by ${m.approvals.join(', ')}, pipeline passed. Merge it in Bitbucket.`, chatId: t.chatId })
+      agent.hooks.emit('task_event', { text: `Task ${t.title}: PR #${t.pr} is ready to merge (approved by ${m.approvals.join(', ')}, pipeline passed). The user merges it.`, low: true })
+      changed()
+    } else if (m && !m.ready && t.readyAt) {
+      t.readyAt = undefined
+      changed()
+    }
+  }
+}
+
+const TICKET_RE = /\b(FM-\d+)\b/i
+export const ticketOf = t => (t.ticket || `${t.branch || ''} ${t.prTitle || ''} ${t.title || ''}`.match(TICKET_RE)?.[1] || '').toUpperCase()
+
+// The Jira move a task suggests, by the status it leads to (config tasks.jiraMoves replaces these): after the merge
+// into develop, when the PR is up, and when a builder starts on a ticket. Offered only when the ticket's workflow
+// allows that move from where it is now; every other allowed move is in the card's menu.
+const JIRA_MOVES = [
+  { when: 'merged', to: 'Develop Testing', why: 'the PR was merged into develop' },
+  { when: 'pr', from: ['To Do', 'Dev Ready', 'Discovery', 'In Progress', 'Re-opened'], to: 'Preview Testing', why: 'the PR is up for review' },
+  { when: 'working', from: ['To Do', 'Dev Ready', 'Discovery', 'Re-opened'], to: 'In Progress', why: 'a builder is working on it' }
+]
+export function suggestMove (t, status, moves) {
+  const stage = t.prState === 'MERGED' ? 'merged' : t.pr && !t.prState ? 'pr' : t.kind === 'ticket' && t.mode !== 'investigate' && t.status !== 'offered' ? 'working' : ''
+  const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
+  const rule = (cfg.jiraMoves || JIRA_MOVES).find(r => r.when === stage && (!r.from || r.from.some(f => same(f, status))))
+  if (!rule || same(rule.to, status)) return null
+  const m = moves.find(x => same(x.to, rule.to))
+  return m ? { ...m, why: rule.why } : null
+}
+
+async function jiraNow (t) {
+  const key = ticketOf(t)
+  if (!key) throw http(404, 'This task has no Jira ticket')
+  if (!jira.hasToken()) throw http(409, 'No Jira token in .env: Agent Hub reads and moves tickets with your own token')
+  const [issue, moves] = await Promise.all([jira.getIssue(key, ['status']), jira.transitions(key)]).catch(e => { throw http(502, e.message) })
+  return { key, status: issue.fields?.status?.name || '', moves }
+}
+
+// The ticket's status now, the moves its workflow allows, and the one this task suggests (read-only)
+export async function jiraStatus (id) {
+  const t = must(id)
+  const { key, status, moves } = await jiraNow(t)
+  return { key, url: `${config.jira.site}/browse/${key}`, status, moves, suggested: suggestMove(t, status, moves), moved: t.jiraMoves || [] }
+}
+
+// Move the ticket: only from the user's tap. Checked against the workflow again right before, as the ticket may
+// have moved since the card loaded.
+export async function jiraMove (id, transitionId) {
+  const t = must(id)
+  const { key, status: from, moves } = await jiraNow(t)
+  const m = moves.find(x => String(x.id) === String(transitionId))
+  if (!m) throw http(409, `${key} is in ${from} now and can't make that move. Reload the card.`)
+  try { await jira.transition(key, m.id) } catch (e) { log(t, `Jira move failed: ${e.message}`); throw http(502, e.message) }
+  ;(t.jiraMoves ||= []).push({ from, to: m.to, at: Date.now() })
+  const line = `Moved ${key} from ${from} to ${m.to} in Jira`
+  log(t, line)
+  audit(t, 'Move Jira ticket', `${key}: ${from} → ${m.to} (${m.name})`)
+  if (t.chatId && agent.getChat(t.chatId)) agent.noteForNextTurn(t.chatId, `the user moved ${key} in Jira from ${from} to ${m.to}.`)
+  agent.hooks.emit('task_event', { text: `The user moved ${key} in Jira from ${from} to ${m.to}.`, low: true })
+  changed()
+  return line
+}
 export async function removeWorktree (id) {
   const t = must(id)
   if (busyChat(t)) throw http(409, 'The builder is still working')
@@ -981,6 +1089,7 @@ export function startTasks () {
   setTimeout(() => pollJira(), 40e3)
   setInterval(() => pollJira(), cfg.jiraEveryMinutes * 60e3)
   setInterval(watchLong, 5 * 60e3)
+  setInterval(watchReady, 2 * 60e3)
 }
 
 // Is there live work for this PR, branch or ticket? The Brain checks before it proposes the same work again.

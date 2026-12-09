@@ -40,9 +40,11 @@ export async function timeline (days = 5) {
 // kind: 'start' or 'end'. location: id or part of a title; defaults to config.ppl.location.
 // date (YYYY-MM-DD): end that earlier day instead of today. Checked against PPL right before posting, so a
 // day that is already ended (or a start that already happened) is refused instead of posted twice.
-export async function post (kind, task, location, date) {
+// An office location sends the laptop's location and is refused (code PPL_LOCATION) when there is none or it is
+// far from that office; unverified: true posts it without one.
+export async function post (kind, task, location, date, { unverified = false } = {}) {
   const m = await ppl()
-  const args = { task, location: location || config.ppl.location }
+  const args = { task, location: location || config.ppl.location, unverified }
   const days = await m.timeline(10)
   const today = new Date().toLocaleDateString('en-CA')
   const row = days.find(d => String(d.date).slice(0, 10) === (date || today))

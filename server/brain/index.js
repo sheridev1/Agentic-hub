@@ -1154,7 +1154,8 @@ setRouter(routeUpdate)
 
 // ---------- drafts: sent only when the user taps Send ----------
 
-export async function sendDraft (id, text) {
+// unverified (ppl-day): post an office day without the laptop's location, after the user saw why it was refused
+export async function sendDraft (id, text, { unverified = false } = {}) {
   const d = day?.drafts.find(x => x.id === id)
   if (!d) throw Object.assign(new Error('Draft not found'), { status: 404 })
   if (d.status !== 'waiting') throw Object.assign(new Error(`This draft was already ${d.status}`), { status: 409 })
@@ -1186,7 +1187,7 @@ export async function sendDraft (id, text) {
       const g = await import('../../mcp/gchat.js')
       result = await g.sendDirectMessage(d.target.email, d.text)
     } else if (d.type === 'ppl-day') {
-      result = await ppl.post(d.target.kind, d.text, d.target.location, d.target.date)
+      result = await ppl.post(d.target.kind, d.text, d.target.location, d.target.date, { unverified })
       ppl.check().catch(() => {})
     } else if (d.type === 'jira-worklog') {
       result = await jira.addWorklog(d.target.issue, d.target.timeSpent, d.target.started, d.text)
@@ -1198,7 +1199,8 @@ export async function sendDraft (id, text) {
   } catch (e) {
     Object.assign(d, { status: 'waiting', error: e.message })
     changed()
-    throw Object.assign(new Error(`Not sent: ${e.message}`), { status: 502 })
+    // 428: PPL's office location check said no; the page offers to post without the location
+    throw Object.assign(new Error(`Not sent: ${e.message}`), { status: e.code === 'PPL_LOCATION' ? 428 : 502 })
   }
   changed()
   return status()

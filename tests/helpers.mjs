@@ -19,7 +19,8 @@ export function setup ({ chats, tasks, config: over = {} } = {}) {
   if (chats) fs.writeFileSync(path.join(data, 'chats.json'), JSON.stringify(chats))
   if (tasks) fs.writeFileSync(path.join(data, 'tasks.json'), JSON.stringify(tasks))
   Object.assign(process.env, { AGENT_HUB_CONFIG: path.join(dir, 'config.json'), AGENT_HUB_DATA: data, APP_PASSWORD: 'test-password-123' })
-  delete process.env.JIRA_API_TOKEN // no Jira calls from tests
+  // no Jira calls from tests: empty, not deleted, so config.js loading .env can't put the real token back
+  process.env.JIRA_API_TOKEN = ''
   return { dir, data }
 }
 

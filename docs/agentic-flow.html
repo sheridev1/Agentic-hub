@@ -683,6 +683,8 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
             <div><b>Your call options</b><span>One tap sends my answer to the builder, which carries on in the same chat.</span></div>
             <div><b>One step only</b><span>Commit &amp; push only, Post replies only, Open PR only.</span></div>
             <div><b>Tell the team</b><span>Posts the new PR's title and link to the team's Google Chat space.</span></div>
+            <div><b>Ready to merge</b><span>Shown once the PR is approved, its pipeline passed and nothing of the task is waiting. My phone is told once; I merge in Bitbucket.</span></div>
+            <div><b>Move to &lt;status&gt;</b><span>The Jira step the card suggests: Preview Testing when the PR is up, Develop Testing after the merge. Every other allowed move is in its menu.</span></div>
             <div><b>Complete</b><span>Marks the task done as it stands. Nothing is sent, anything left is named, and new comments still reopen it.</span></div>
             <div><b>Try again · Start fixing</b><span>Restarts a failed task, or turns an investigation into a fix.</span></div>
             <div><b>Remove worktree</b><span>After a merge. Refused if anything uncommitted would be lost.</span></div>
@@ -877,7 +879,7 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
     const STAGE = { gathering: 'Gathering facts', verifying: 'Checking facts', planning: 'Planning', ready: 'Plan ready', running: 'Running', wrapping: 'Wrapping up', wrapped: 'Wrapped up', failed: 'Needs a restart' }
     const TASK = { offered: 'waiting for Start', queued: 'queued', running: 'working', ready: 'ready for me', question: 'asking', blocked: 'blocked', failed: 'failed', done: 'done', closed: 'closed' }
     // only when Agent Hub itself serves the page: then the browser's Agent Hub sign-in reaches the API
-    const fromHub = /^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.pathname.startsWith('/flow')
+    const fromHub = /^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost|[a-z0-9-]+\.[a-z0-9-]+\.ts\.net)$/.test(location.hostname) && location.pathname.startsWith('/flow')
     if (!fromHub) return
     const get = p => fetch(p, { credentials: 'same-origin' }).then(r => {
       if (r.status === 401) throw Object.assign(new Error('signin'), { signin: true })
@@ -1001,8 +1003,9 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
         <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Commit messages the hook accepts</h3><p>Checked and corrected before the commit: the type first, <code>tenant=</code> moved to the PR title, <code>#time 1h 30m</code>.</p></div>
         <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Lessons matched to the change</h3><p>A review reads only the lessons for the folders it touches, and my own reviews in the terminal use the same list.</p></div>
         <div class="card"><span class="eyebrow" style="margin:0">Next</span><h3>QA for backend changes</h3><p>Start a worktree's own API server too, so QA can test backend changes the way it tests frontend ones.</p></div>
-        <div class="card"><span class="eyebrow" style="margin:0">Next</span><h3>Ready to merge, and Jira</h3><p>Show on the card when a PR is ready to merge, and draft the Jira status change for me to send.</p></div>
-        <div class="card"><span class="eyebrow" style="margin:0">Next</span><h3>Phone access</h3><p>Reach Agent Hub from my phone away from the laptop's network, over Tailscale.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Ready to merge, and Jira</h3><p>The card says when a PR can be merged, and suggests the Jira move (Preview Testing, then Develop Testing after the merge) for one tap.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Phone access</h3><p>Agent Hub over HTTPS on my private Tailscale network, so the phone reaches it anywhere. Nothing is open to the internet.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Office check-ins with location</h3><p>Office days send the laptop's location to PPL, checked against the office first. No fix, or the wrong office: nothing is posted until I choose.</p></div>
       </div>
     </div>
   </section>
