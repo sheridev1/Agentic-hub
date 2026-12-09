@@ -147,6 +147,9 @@ app.get('/api/chats/:id/messages', wrap(req => agent.history(req.params.id)))
 app.post('/api/chats/:id/messages', wrap(async req => {
   const text = check.text(req.body?.text)
   const images = check.images(req.body?.images)
+  // a worktree removed in a clean-up (or after its PR closed) comes back on the chat's own branch when the user writes
+  const back = await agent.ensureFolder(req.params.id)
+  if (back) agent.postItem(req.params.id, `**Agent Hub** · This chat's worktree was removed earlier. It is back at the same place on its branch ${back}, so the conversation carries on.`)
   if (!images.length && await tasks.command(req.params.id, text)) return { ok: true, handled: true }
   return agent.send(req.params.id, text, images)
 }))

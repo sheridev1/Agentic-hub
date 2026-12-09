@@ -99,8 +99,14 @@ async function scan ({ prev: prevAll, initial, memo }) {
     next[pr.id] = entry
     const lines = []
 
-    if (entry.state === 'INPROGRESS' && access) {
+    // A halted pipeline's commit status reads STOPPED, not INPROGRESS (seen on #23081 and #23037: the pipeline is
+    // IN_PROGRESS/HALTED, its PR's build status STOPPED), so a STOPPED one is looked at too, until the pipeline itself
+    // says it has ended (memo.ended, so a really stopped pipeline is read once)
+    memo.ended ||= {}
+    const look = access && entry.build && (entry.state === 'INPROGRESS' || (entry.state === 'STOPPED' && !memo.ended[entry.build]))
+    if (look) {
       const p = await bb.pipeline(entry.build)
+      if (p?.state?.name === 'COMPLETED') memo.ended[entry.build] = Date.now()
       if (p?.state?.stage?.name === 'HALTED') {
         const step = (await bb.steps(p.uuid)).find(s => s.state?.stage?.name === 'HALTED')
         const h = { uuid: p.uuid, step: step?.uuid, stepName: step?.name || 'a step', reason: step?.state?.stage?.reason, target: p.target }
@@ -158,6 +164,7 @@ async function scan ({ prev: prevAll, initial, memo }) {
   }
 
   for (const [uuid, r] of Object.entries(memo.resumes)) if (Date.now() - r.at > 2 * 864e5) delete memo.resumes[uuid]
+  for (const [build, at] of Object.entries(memo.ended)) if (Date.now() - at > 7 * 864e5) delete memo.ended[build]
   const notice = access ? '' : ACCESS_NOTICE
   if (!sections.length) return { prs: next, notice }
   const head = initial

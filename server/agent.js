@@ -543,6 +543,7 @@ export function send (id, text, images = []) {
   const chat = getChat(id)
   if (!chat) throw httpError(404, 'Chat not found')
   if (chat.worktreeRemoved) throw httpError(409, 'This task\'s worktree was removed after its PR closed, so the chat is read-only now')
+  if (!fs.existsSync(chat.cwd)) throw httpError(409, `This chat's folder ${chat.cwd} is gone (its worktree was removed). Write in the chat to bring it back.`)
   const rt = runtimes.get(id) || start(chat)
   clearTimeout(rt.idleTimer)
   rt.pending++
@@ -671,6 +672,23 @@ export function noteForNextTurn (id, text) {
 export const postItem = (chatId, text, kind = 'text') => emit('items', { chatId, items: [{ id: randomUUID(), ts: Date.now(), kind, text }] })
 export const isRunning = id => runtimes.has(id)
 // A task's worktree removed after its PR merged: the chat stays readable, but no session can start in it again.
+// A chat whose folder is gone (its worktree removed in a clean-up, or after its PR closed) comes back when it is
+// needed: the worktree is made again at the same path on the chat's own local branch (agent/<first 8 of its id>, as
+// createWorktree names it), so the session resumes there. Returns the branch when it brought it back, '' when the
+// folder was there. Without it the SDK fails to start Claude with a misleading "binary failed to launch".
+export async function ensureFolder (id) {
+  const chat = getChat(id)
+  if (!chat || fs.existsSync(chat.cwd)) return ''
+  if (!chat.ownsWorktree) throw httpError(409, `This chat's folder ${chat.cwd} is gone, and it was not this chat's own worktree, so Agent Hub cannot bring it back. Start a new chat.`)
+  const repo = repoOf(chat)
+  const branch = `agent/${chat.id.slice(0, 8)}`
+  if (!await git.hasBranch(repo, branch)) throw httpError(409, `This chat's worktree was removed and its branch ${branch} is gone too, so it cannot carry on. Start a new chat.`)
+  await git.restoreWorktree(repo, chat.cwd, branch)
+  await deps.link(chat.cwd, repo, { wait: false }).catch(e => console.warn(`deps: ${chat.cwd}:`, e.message))
+  update(id, { worktreeRemoved: undefined })
+  return branch
+}
+
 export function markWorktreeRemoved (id) {
   close(id)
   update(id, { worktreeRemoved: Date.now() })

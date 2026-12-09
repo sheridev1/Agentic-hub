@@ -39,6 +39,14 @@ export async function readerWorktree (repo) {
   return { dir, sha: (await git(dir, 'rev-parse', '--short', 'HEAD')).trim() }
 }
 
+// A chat's worktree that was removed (a clean-up, or after its PR closed), made again at the same path on the chat's own
+// local branch, so its session resumes there with everything that branch had.
+export const hasBranch = (repo, branch) => git(repo.path, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).then(() => true, () => false)
+export async function restoreWorktree (repo, dir, branch) {
+  await git(repo.path, 'worktree', 'prune').catch(() => {})
+  await git(repo.path, 'worktree', 'add', dir, branch)
+}
+
 // Never forces: a branch that moved on the remote is reported, not overwritten.
 export async function pushBranch (cwd, remote, branch) {
   return (await exec('git', ['push', remote, `HEAD:refs/heads/${branch}`], { cwd, env, windowsHide: true, timeout: 120e3 })).stderr.trim()

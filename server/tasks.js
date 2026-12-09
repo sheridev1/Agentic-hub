@@ -433,8 +433,11 @@ async function launch (t) {
       })
       Object.assign(t, { chatId: chat.id, worktree: chat.cwd })
       log(t, `Started in a new worktree on ${t.onRemote ? t.branch : `a new branch (to be pushed as ${t.branch})`}`)
-    } else if (t.onRemote) {
-      catchUp = await git.catchUp(t.worktree, repo.remote, t.branch).catch(() => null)
+    } else {
+      // its worktree removed in a clean-up: back on the chat's own branch before the builder goes on
+      const back = await agent.ensureFolder(chat.id)
+      if (back) { t.worktreeRemoved = undefined; log(t, `Its worktree was removed earlier; brought it back on ${back}`) }
+      if (t.onRemote) catchUp = await git.catchUp(t.worktree, repo.remote, t.branch).catch(() => null)
     }
     const first = !chat.started
     if (!first) log(t, t.runKind === 'comments' ? `Working on ${t.runComments.length} new comment(s)` : 'Working again')
