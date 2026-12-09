@@ -1,12 +1,5 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-</head>
-<body>
-<title>Agent Hub One Brain</title>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Agent Hub Flow</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,8 +9,8 @@
 :root {
   --bg: #f4f6fa; --panel: #ffffff; --ink: #131b2c; --muted: #5a6579; --line: #dce2ec; --soft: #eef1f7;
   --accent: #3949c6;
-  --c-brain: #5442d6; --c-read: #0b8a86; --c-verify: #2b8a3e; --c-build: #d9480f; --c-check: #9c36b5;
-  --c-qa: #c2255c; --c-learn: #9a6b00; --c-watch: #1971c2; --c-me: #131b2c; --c-code: #5a6579;
+  --c-brain: #5442d6; --c-read: #0b8a86; --c-ok: #2b8a3e; --c-build: #d9480f; --c-check: #9c36b5;
+  --c-qa: #c2255c; --c-learn: #9a6b00; --c-watch: #1971c2; --c-me: #131b2c; --c-code: #5a6579; --c-ask: #5c940d;
   --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --f-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -25,15 +18,15 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0c111c; --panel: #131a29; --ink: #e5eaf4; --muted: #95a1b7; --line: #263149; --soft: #182136;
   --accent: #8c9bff;
-  --c-brain: #9d8fff; --c-read: #38c9c2; --c-verify: #69db7c; --c-build: #ff8a4c; --c-check: #da77f2;
-  --c-qa: #f783ac; --c-learn: #e8b931; --c-watch: #4dabf7; --c-me: #e5eaf4; --c-code: #95a1b7;
+  --c-brain: #9d8fff; --c-read: #38c9c2; --c-ok: #69db7c; --c-build: #ff8a4c; --c-check: #da77f2;
+  --c-qa: #f783ac; --c-learn: #e8b931; --c-watch: #4dabf7; --c-me: #e5eaf4; --c-code: #95a1b7; --c-ask: #94d82d;
   color-scheme: dark;
 } }
 :root[data-theme="dark"] {
   --bg: #0c111c; --panel: #131a29; --ink: #e5eaf4; --muted: #95a1b7; --line: #263149; --soft: #182136;
   --accent: #8c9bff;
-  --c-brain: #9d8fff; --c-read: #38c9c2; --c-verify: #69db7c; --c-build: #ff8a4c; --c-check: #da77f2;
-  --c-qa: #f783ac; --c-learn: #e8b931; --c-watch: #4dabf7; --c-me: #e5eaf4; --c-code: #95a1b7;
+  --c-brain: #9d8fff; --c-read: #38c9c2; --c-ok: #69db7c; --c-build: #ff8a4c; --c-check: #da77f2;
+  --c-qa: #f783ac; --c-learn: #e8b931; --c-watch: #4dabf7; --c-me: #e5eaf4; --c-code: #95a1b7; --c-ask: #94d82d;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -71,19 +64,21 @@ section:last-of-type { border-bottom: 0; }
 .eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
 .lede { color: var(--muted); font-size: 1.05rem; max-width: 68ch; margin-top: 12px; }
 .head { margin-bottom: 32px; }
+.sub-head { margin: 40px 0 16px; }
 
 /* role chips: one colour per role, on every board */
 .role { --c: var(--c-code); display: inline-flex; align-items: center; gap: 6px; font: 500 12px/1 var(--f-mono); color: var(--c); background: color-mix(in srgb, var(--c) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--c) 30%, transparent); padding: 4px 8px; border-radius: 999px; white-space: nowrap; }
 .role::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
-.r-brain { --c: var(--c-brain); } .r-read { --c: var(--c-read); } .r-verify { --c: var(--c-verify); } .r-build { --c: var(--c-build); }
+.r-brain { --c: var(--c-brain); } .r-read { --c: var(--c-read); } .r-build { --c: var(--c-build); }
 .r-check { --c: var(--c-check); } .r-qa { --c: var(--c-qa); } .r-learn { --c: var(--c-learn); } .r-watch { --c: var(--c-watch); }
-.r-me { --c: var(--c-me); } .r-code { --c: var(--c-code); }
+.r-me { --c: var(--c-me); } .r-code { --c: var(--c-code); } .r-ask { --c: var(--c-ask); }
 
 /* hero */
 .hero { padding-block: 72px 56px; border-bottom: 1px solid var(--line); }
-.hero h1 { font-size: clamp(2.4rem, 6vw, 4.2rem); font-weight: 700; letter-spacing: -0.025em; max-width: 16ch; }
+.hero h1 { font-size: clamp(2.4rem, 6vw, 4.2rem); font-weight: 700; letter-spacing: -0.025em; max-width: 17ch; }
 .hero h1 em { font-style: normal; color: var(--c-brain); }
-.hero .lede { font-size: 1.15rem; max-width: 60ch; margin-top: 18px; }
+.hero h1 b { font-weight: 700; color: var(--c-build); }
+.hero .lede { font-size: 1.15rem; max-width: 62ch; margin-top: 18px; }
 .cast { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
 .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-top: 36px; }
 .facts div { background: var(--panel); padding: 14px 16px; min-width: 0; }
@@ -133,22 +128,54 @@ section:last-of-type { border-bottom: 0; }
 .out { min-width: 0; font-size: 13.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .out b { display: block; font: 500 11px/1.4 var(--f-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 4px; }
 .out ul { margin: 0; padding-left: 18px; }
-.youtap { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--f-body); background: var(--ink); color: var(--panel); padding: 5px 9px; border-radius: 6px; }
+.youtap { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--f-body); background: var(--ink); color: var(--panel); padding: 5px 9px; border-radius: 6px; white-space: nowrap; }
 @media (max-width: 760px) {
   .step { grid-template-columns: 40px minmax(0, 1fr); }
   .out { grid-column: 2; }
 }
 
-/* watchers */
-.watch { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+/* cards in a grid */
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .card .every { font: 500 12px/1 var(--f-mono); color: var(--muted); }
 .card ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--muted); }
 .card li + li { margin-top: 3px; }
+.card p { font-size: 14.5px; color: var(--muted); }
+.card .k { font: 500 12px/1 var(--f-mono); color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; }
 .funnel { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 16px; border: 2px solid var(--ink); border-radius: 12px; background: var(--panel); }
 .funnel p { font-size: 14.5px; color: var(--muted); flex: 1 1 320px; min-width: 0; }
-@media (max-width: 960px) { .watch { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 520px) { .watch { grid-template-columns: minmax(0, 1fr); } }
+
+/* a task: the example card and what each control does */
+.task-split { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 900px) { .task-split { grid-template-columns: minmax(0, 1fr); } }
+.tcard { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; min-width: 0; }
+.tcard .tc-top { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tcard .tc-top b { font-family: var(--f-display); font-weight: 600; flex: 1 1 180px; min-width: 0; }
+.pill { font: 500 11.5px/1.4 var(--f-mono); padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--muted); white-space: nowrap; }
+.pill.ready { color: var(--c-ok); background: color-mix(in srgb, var(--c-ok) 12%, var(--panel)); }
+.pill.warn { color: var(--c-learn); background: color-mix(in srgb, var(--c-learn) 13%, var(--panel)); }
+.pill.info { color: var(--c-watch); background: color-mix(in srgb, var(--c-watch) 12%, var(--panel)); }
+.tcard .tc-meta { font-size: 12.5px; color: var(--muted); padding: 8px 14px 0; overflow-wrap: anywhere; }
+.tcard .tc-body { padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.pt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 14px; }
+.pt span.n { color: var(--muted); }
+.opts { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 4px; }
+.opt { font: 500 12.5px/1 var(--f-body); border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 5px 10px; }
+.draft { background: var(--soft); border-radius: 8px; padding: 8px 10px; font-size: 13.5px; }
+.draft small { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.tc-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+.tb { font: 500 13px/1 var(--f-body); color: var(--muted); padding: 7px 10px; border-radius: 8px; }
+.tb.main { background: var(--accent); color: var(--panel); border-radius: 999px; padding: 8px 14px; font-weight: 600; }
+.tb.ok { color: var(--c-ok); font-weight: 600; margin-left: auto; }
+.tc-note { font-size: 12.5px; color: var(--muted); padding: 0 14px 12px; }
+.ctl { display: flex; flex-direction: column; gap: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
+.ctl > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.ctl > div:first-child { border-top: 0; }
+.ctl b { font-weight: 600; }
+.ctl span { color: var(--muted); }
+@media (max-width: 460px) { .ctl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+.cmds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.cmd { font: 500 12.5px/1 var(--f-mono); background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 
 /* learning loop */
 .learn { display: grid; grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1.1fr) 36px minmax(0, 1fr); align-items: stretch; }
@@ -157,7 +184,7 @@ section:last-of-type { border-bottom: 0; }
 .quote .src-line { font: 500 12px/1.4 var(--f-mono); color: var(--muted); margin-bottom: 8px; }
 .quote p { font-size: 14.5px; }
 .lesson { background: var(--panel); border: 2px solid var(--c-learn); border-radius: 12px; padding: 16px; min-width: 0; }
-.lesson .meta { font: 500 12px/1.5 var(--f-mono); color: var(--muted); margin-top: 10px; }
+.lesson .meta { font: 500 12px/1.5 var(--f-mono); color: var(--muted); margin-top: 10px; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   .learn { grid-template-columns: minmax(0, 1fr); }
   .example { grid-template-columns: minmax(0, 1fr); }
@@ -168,47 +195,44 @@ section:last-of-type { border-bottom: 0; }
 .gate-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
 .ok-no { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .ok-no div { font-size: 13.5px; border-radius: 8px; padding: 8px 10px; min-width: 0; }
-.ok-no .yes { background: color-mix(in srgb, var(--c-verify) 10%, var(--panel)); }
+.ok-no .yes { background: color-mix(in srgb, var(--c-ok) 10%, var(--panel)); }
 .ok-no .no { background: color-mix(in srgb, var(--c-qa) 9%, var(--panel)); }
 .ok-no b { display: block; font: 500 11px/1.4 var(--f-mono); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 3px; }
-.ok-no .yes b { color: var(--c-verify); } .ok-no .no b { color: var(--c-qa); }
+.ok-no .yes b { color: var(--c-ok); } .ok-no .no b { color: var(--c-qa); }
 @media (max-width: 760px) { .gates { grid-template-columns: minmax(0, 1fr); } .ok-no { grid-template-columns: minmax(0, 1fr); } }
 
-/* models table */
+/* tables */
 .tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 14.5px; }
 th, td { text-align: left; padding: 11px 14px; border-top: 1px solid var(--line); vertical-align: top; }
 thead th { border-top: 0; font: 500 12px/1.4 var(--f-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: var(--soft); }
 td.m { font-family: var(--f-mono); font-size: 13px; white-space: nowrap; }
-td.why { color: var(--muted); }
+td.why, td.was { color: var(--muted); }
+td.now { font-weight: 500; }
+th:first-child, td.what-row { width: 150px; font-weight: 600; }
 
-/* screens */
-.screens { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.screen { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; min-width: 0; display: flex; flex-direction: column; }
-.screen .top { padding: 10px 14px; border-bottom: 1px solid var(--line); font-family: var(--f-display); font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.screen .top .pill { font: 500 11px/1 var(--f-mono); background: var(--ink); color: var(--panel); border-radius: 999px; padding: 3px 7px; }
-.screen ul { list-style: none; margin: 0; padding: 8px 14px 14px; display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; }
-.screen li { display: flex; gap: 8px; align-items: baseline; color: var(--muted); }
-.screen li::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 2px; background: var(--line); transform: translateY(-1px); }
-@media (max-width: 960px) { .screens { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 520px) { .screens { grid-template-columns: minmax(0, 1fr); } }
-
-/* speed + stack */
+/* engineering */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
 .list { display: flex; flex-direction: column; gap: 14px; }
 .list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .list > div:last-child { border-bottom: 0; }
 .list b { font-weight: 600; }
-.list .delta { font: 500 12.5px/1.4 var(--f-mono); color: var(--c-verify); text-align: right; white-space: nowrap; }
+.list .delta { font: 500 12.5px/1.4 var(--f-mono); color: var(--c-ok); text-align: right; white-space: nowrap; }
 .list p { grid-column: 1 / -1; color: var(--muted); font-size: 14.5px; }
-.stack { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); }
+.stack { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); align-self: start; }
 .stack div { padding: 10px 14px; border-top: 1px solid var(--line); font-size: 14.5px; min-width: 0; }
 .stack div:nth-child(-n+2) { border-top: 0; }
 .stack div:nth-child(odd) { font: 500 12px/1.6 var(--f-mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); background: var(--soft); }
 @media (max-width: 860px) { .split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 460px) { .stack { grid-template-columns: minmax(0, 1fr); } .stack div:nth-child(2) { border-top: 1px solid var(--line); } }
 
-/* token use */
+/* live stats */
+.live-note { background: var(--panel); border: 1px dashed var(--line); border-radius: 12px; padding: 16px; color: var(--muted); font-size: 14.5px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.kpi b { font-family: var(--f-display); font-size: 1.6rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kpi span { font-weight: 600; font-size: 14px; }
+.kpi small { color: var(--muted); font-size: 12.5px; }
 .tok-compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .tok-side { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .tok-side.flow { border: 2px solid var(--c-brain); }
@@ -222,56 +246,27 @@ td.why { color: var(--muted); }
 .tok-bar { height: 10px; border-radius: 5px; background: var(--soft); overflow: hidden; }
 .tok-bar > div { height: 100%; border-radius: 5px; }
 .tok-note { font-size: 13.5px; color: var(--muted); margin-top: 12px; max-width: 75ch; }
-table.tk td { width: 42%; }
-table.tk td.m { width: 16%; font-weight: 500; }
-.tk-n { font-family: var(--f-display); font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.tk-n small { font: 500 12px/1 var(--f-mono); color: var(--muted); margin-left: 4px; }
-table.tk .tok-bar { margin: 6px 0; height: 6px; }
-.tk-w { font-size: 13px; color: var(--muted); }
-.tk-verdict { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
-.tk-verdict p { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; font-size: 14.5px; min-width: 0; }
-@media (max-width: 760px) { .tk-verdict { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .tok-compare { grid-template-columns: minmax(0, 1fr); } .tok-row { grid-template-columns: minmax(0, 1fr) 56px; } .tok-row .tok-bar { grid-column: 1 / -1; grid-row: 2; } }
-
-/* review experiment */
-table.xp td.n { font-family: var(--f-mono); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-table.xp tr.best td { background: color-mix(in srgb, var(--c-check) 8%, var(--panel)); }
-table.xp tr.best td.n { font-weight: 600; color: var(--ink); }
-table.pts td.p { font: 500 12.5px/1.3 var(--f-mono); white-space: nowrap; }
-table.pts td.p.yes { color: var(--c-verify); }
-table.pts td.p.no { color: var(--muted); }
-table.pts td.p.half { color: var(--c-learn); }
-.xp-bars { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; max-width: 720px; }
-
-/* live stats */
-.live-note { background: var(--panel); border: 1px dashed var(--line); border-radius: 12px; padding: 16px; color: var(--muted); font-size: 14.5px; }
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
-.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.kpi b { font-family: var(--f-display); font-size: 1.6rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.kpi span { font-weight: 600; font-size: 14px; }
-.kpi small { color: var(--muted); font-size: 12.5px; }
 .days { display: flex; align-items: flex-end; gap: 8px; height: 160px; padding: 8px 4px 0; border-bottom: 1px solid var(--line); }
 .day { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .day .pair { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 3px; }
 .day .pair i { display: block; width: 40%; max-width: 16px; border-radius: 3px 3px 0 0; }
 .day span { font: 500 11px/1 var(--f-mono); color: var(--muted); padding-bottom: 4px; }
-.days-key { display: flex; gap: 16px; margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.days-key { display: flex; gap: 16px; margin-top: 8px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
 .days-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .live-list { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .live-list > div { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.live-list > div > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .st { flex: none; font: 500 11.5px/1.4 var(--f-mono); padding: 1px 7px; border-radius: 999px; background: var(--soft); color: var(--muted); }
-.st-done { color: var(--c-verify); } .st-running, .st-checking { color: var(--c-build); } .st-question, .st-blocked, .st-failed { color: var(--c-qa); }
+.st-done, .st-ready { color: var(--c-ok); } .st-running { color: var(--c-build); } .st-question, .st-blocked, .st-failed { color: var(--c-qa); }
 
-.next { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.next .card p { font-size: 14.5px; color: var(--muted); }
-@media (max-width: 860px) { .next { grid-template-columns: minmax(0, 1fr); } }
 footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
 
 /* how it works: the whole loop in one drawing, played step by step like a short video */
 .flow-fig { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
 .flow-scroll { overflow-x: auto; padding: 14px 10px 4px; }
 .flow-svg { display: block; width: 100%; height: auto; color: var(--ink); }
-@media (max-width: 720px) { .flow-svg { min-width: 700px; } }
+@media (max-width: 720px) { .flow-svg { min-width: 720px; } }
 .fn rect { fill: color-mix(in srgb, var(--c) 9%, var(--panel)); stroke: var(--c); stroke-width: 1.5; }
 .fn .t { font: 600 14px var(--f-display); fill: var(--ink); }
 .fn .s { font: 400 11.5px var(--f-body); fill: var(--muted); }
@@ -301,7 +296,7 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
 .flow-dots button.on { background: var(--accent); color: var(--panel); border-color: var(--accent); }
 .flow-bar { height: 3px; background: var(--soft); border-radius: 2px; overflow: hidden; }
 .flow-bar i { display: block; height: 100%; width: 0; background: var(--accent); }
-.flow-cap { min-height: 96px; }
+.flow-cap { min-height: 112px; }
 .flow-cap .n { font: 500 12px/1 var(--f-mono); color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
 .flow-cap h3 { font-size: 1.2rem; margin-bottom: 4px; }
 .flow-cap p { color: var(--muted); font-size: 15px; max-width: 80ch; }
@@ -310,20 +305,21 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
 
 <header class="bar">
   <div class="wrap">
-    <div class="brand">Agent Hub <span>One Brain</span></div>
+    <div class="brand">Agent Hub <span>Flow</span></div>
     <nav class="nav" id="nav" aria-label="Sections">
       <a href="#flow">How it works</a>
       <a href="#why">Principles</a>
       <a href="#map">Architecture</a>
       <a href="#day">The day</a>
+      <a href="#task">A task</a>
+      <a href="#checks">Checks</a>
       <a href="#watch">Watchers</a>
-      <a href="#qa">Preview QA</a>
       <a href="#learn">Learning</a>
       <a href="#safety">Safety</a>
       <a href="#models">Models</a>
       <a href="#live">Live stats</a>
-      <a href="#ui">Screens</a>
       <a href="#speed">Engineering</a>
+      <a href="#changed">What changed</a>
       <a href="#next">Next</a>
     </nav>
     <div class="keys"><kbd>←</kbd> <kbd>→</kbd> to step</div>
@@ -334,24 +330,24 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
   <div class="hero" id="top">
     <div class="wrap">
       <div class="eyebrow">My agentic workflow · fams-main/web-app</div>
-      <h1>One <em>Brain</em> that runs my working day</h1>
-      <p class="lede">Agent Hub is a system of Claude agents running on my laptop. It gathers what's left from yesterday and what changed overnight, checks every fact at its source, plans my day, builds the tasks I approve, reviews them, and learns from every mistake a reviewer catches. Nothing leaves my machine until I tap Send.</p>
+      <h1>The <em>Brain</em> plans my day. <b>Builders</b> do the work.</h1>
+      <p class="lede">Agent Hub runs Claude agents on my laptop. Each morning the Brain reads what changed and plans the day. Every item I approve, every new review comment and every ai-ready ticket gets its own builder, chat and git worktree, with code review and QA before anything is committed. A question someone asks me in Google Chat goes to a small read-only answer agent first. Nothing leaves my machine until I tap Ship or Send.</p>
       <div class="cast" aria-label="Agent roles">
+        <span class="role r-watch">Watchers</span>
         <span class="role r-read">Readers</span>
-        <span class="role r-verify">Verifier</span>
         <span class="role r-brain">Brain</span>
         <span class="role r-build">Builders</span>
-        <span class="role r-check">Checker</span>
-        <span class="role r-qa">Preview QA</span>
+        <span class="role r-check">code-review</span>
+        <span class="role r-qa">QA agent</span>
+        <span class="role r-ask">Answer agent</span>
         <span class="role r-learn">Learner</span>
-        <span class="role r-watch">Watchers</span>
         <span class="role r-me">Me</span>
       </div>
       <div class="facts">
-        <div><b>Starts when I open the laptop</b><span>Not on a timer: sign-in, unlock or wake</span></div>
-        <div><b>One decider</b><span>Every other agent gathers, checks or builds</span></div>
-        <div><b>Phone first</b><span>A PWA with push notifications and approvals</span></div>
-        <div><b>Claude Agent SDK</b><span>Opus, Sonnet and Haiku, each where it fits</span></div>
+        <div><b>2 builders at once</b><span>Each with its own chat, session and worktree</span></div>
+        <div><b>Review and QA, enforced</b><span>Checked in code before every commit</span></div>
+        <div><b>One tap to ship</b><span>Commit, replies and PR, in that order</span></div>
+        <div><b>Claude Agent SDK</b><span>Opus plans and builds, Sonnet checks and answers questions</span></div>
       </div>
     </div>
   </div>
@@ -361,53 +357,60 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
       <div class="head">
         <div class="eyebrow">How it works</div>
         <h2>One working day, end to end</h2>
-        <p class="lede">Press Play for an 11-step walk through one day, about 50 seconds. Each step lights up the agents involved and moves along the arrows that carry the work. The dark boxes are the two places I come in.</p>
+        <p class="lede">Press Play for a 13-step walk through one day, about a minute. Each step lights up the parts involved and moves along the arrows that carry the work. The dark boxes are where I come in.</p>
       </div>
       <figure class="flow-fig" id="flow-fig">
         <div class="flow-scroll">
-          <svg class="flow-svg" viewBox="0 0 1070 640" role="img" aria-label="Agent Hub's daily loop. Code reads the sources, a verifier checks the facts and the Brain plans. I approve tasks with Go. A builder works in its own worktree and a checker reviews it against lessons. The Brain drafts what should go out and I tap Send. Watchers and Preview QA follow the PR, a miss becomes a lesson, and the day's notebook starts tomorrow.">
+          <svg class="flow-svg" viewBox="0 0 1100 720" role="img" aria-label="Agent Hub's daily flow. Code reads the sources and the Brain plans the day. I approve the plan, and each item joins a queue that also takes new review comments and ai-ready tickets. Two builders work in their own chats and worktrees; code-review and the QA agent check each change, and a failure goes back to the builder. The result waits in its chat until I tap Ship, which commits, posts the replies and opens the PR. Watchers follow the PR, send new comments back into the same chat and news to the Brain. A question someone asks me in Google Chat goes to the answer agent, whose reply waits for my Send. Once a day the learner turns reviewers' comments into lessons that code-review checks. At 18:30 the Brain writes the notebook for tomorrow.">
             <defs>
               <marker id="fa" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="fa-m"/></marker>
               <marker id="fa-on" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="fa-on-m"/></marker>
             </defs>
 
             <!-- edges first, so nodes sit on top -->
-            <g class="fe dash" data-e="notebook"><path d="M895,55 V30 H105 V56"/><text x="500" y="22" text-anchor="middle">end of day: notebook → tomorrow's leftovers</text></g>
+            <g class="fe dash" data-e="notebook"><path d="M600,55 V30 H105 V56"/><text x="350" y="22" text-anchor="middle">18:30 wrap-up: notebook → tomorrow</text></g>
             <g class="fe" data-e="read"><path d="M190,90 H276"/><text x="235" y="82" text-anchor="middle">read</text></g>
             <g class="fe" data-e="facts"><path d="M450,90 H536"/><text x="495" y="82" text-anchor="middle">facts</text></g>
-            <g class="fe" data-e="verified"><path d="M710,90 H796"/><text x="755" y="82" text-anchor="middle">verified</text></g>
-            <g class="fe" data-e="propose"><path d="M895,125 V216"/><text x="905" y="174">proposes tasks</text></g>
-            <g class="fe" data-e="go"><path d="M810,250 H714"/><text x="762" y="242" text-anchor="middle">approved</text></g>
-            <g class="fe" data-e="commits"><path d="M540,250 H454"/><text x="497" y="242" text-anchor="middle">commits</text></g>
-            <g class="fe" data-e="rules"><path d="M190,250 H276"/><text x="235" y="242" text-anchor="middle">rules</text></g>
-            <g class="fe" data-e="passed"><path d="M365,280 V376"/><text x="375" y="332">passed</text></g>
-            <g class="fe" data-e="drafts"><path d="M450,410 H536"/><text x="495" y="402" text-anchor="middle">drafts</text></g>
-            <g class="fe" data-e="posts"><path d="M710,410 H796"/><text x="755" y="402" text-anchor="middle">posts as me</text></g>
-            <g class="fe" data-e="activity"><path d="M895,440 V526"/><text x="905" y="488">PR activity</text></g>
-            <g class="fe" data-e="news"><path d="M990,560 H1035 V90 H994"/><text x="1050" y="325" text-anchor="middle" transform="rotate(90 1050 325)">news to the Brain</text></g>
-            <g class="fe" data-e="preview"><path d="M810,560 H714"/><text x="762" y="552" text-anchor="middle">preview up</text></g>
-            <g class="fe" data-e="qamiss"><path d="M540,560 H194"/><text x="367" y="552" text-anchor="middle">QA found a miss</text></g>
-            <g class="fe" data-e="review"><path d="M895,590 V612 H105 V594"/><text x="500" y="632" text-anchor="middle">a reviewer's comment we missed</text></g>
-            <g class="fe" data-e="lesson"><path d="M105,530 V284"/><text x="115" y="412">writes a lesson</text></g>
+            <g class="fe" data-e="plan"><path d="M730,95 H806"/><text x="769" y="87" text-anchor="middle">plan</text></g>
+            <g class="fe" data-e="chats"><path d="M895,120 V216"/><text x="905" y="172">task chats</text></g>
+            <g class="fe" data-e="slot"><path d="M810,250 H714"/><text x="762" y="242" text-anchor="middle">free slot</text></g>
+            <g class="fe" data-e="taskevt"><path d="M670,220 V130"/><text x="680" y="178">task news</text></g>
+            <g class="fe" data-e="diff"><path d="M540,250 H454"/><text x="497" y="242" text-anchor="middle">diff</text></g>
+            <g class="fe" data-e="clean"><path d="M280,250 H194"/><text x="237" y="242" text-anchor="middle">clean</text></g>
+            <g class="fe dash" data-e="fix"><path d="M105,220 V196 H580 V216"/><text x="342" y="189" text-anchor="middle">QA failed → fix again (3 rounds at most)</text></g>
+            <g class="fe" data-e="passed"><path d="M105,280 V376"/><text x="115" y="332">passed</text></g>
+            <g class="fe" data-e="check"><path d="M190,410 H346"/><text x="244" y="402" text-anchor="middle">I check</text></g>
+            <g class="fe" data-e="sends"><path d="M520,410 H576"/><text x="548" y="402" text-anchor="middle">sends</text></g>
+            <g class="fe" data-e="polled"><path d="M760,410 H806"/><text x="783" y="402" text-anchor="middle">polled</text></g>
+            <g class="fe" data-e="back"><path d="M984,410 H1030 V250 H984"/><text x="1045" y="330" text-anchor="middle" transform="rotate(90 1045 330)">new comments · ai-ready</text></g>
+            <g class="fe dash" data-e="news"><path d="M984,428 H1068 V40 H700 V51"/><text x="1082" y="150" text-anchor="middle" transform="rotate(90 1082 150)">news to the Brain</text></g>
+            <g class="fe" data-e="reviews"><path d="M895,440 V560 H714"/><text x="805" y="552" text-anchor="middle">reviewers' comments</text></g>
+            <g class="fe" data-e="lesson"><path d="M540,560 H389"/><text x="464" y="552" text-anchor="middle">writes a lesson</text></g>
+            <g class="fe dash" data-e="lessons"><path d="M300,530 V284"/><text x="310" y="486">checked on every diff</text></g>
+            <g class="fe" data-e="ask"><path d="M960,440 V626"/><text x="970" y="540">a question in Chat</text></g>
+            <g class="fe" data-e="reply"><path d="M810,660 H714"/><text x="762" y="652" text-anchor="middle">reply draft</text></g>
 
-            <!-- row 1: morning -->
-            <g class="fn r-code" data-n="src"><rect x="20" y="60" width="170" height="60" rx="12"/><text class="t" x="105" y="87" text-anchor="middle">Sources</text><text class="s" x="105" y="105" text-anchor="middle">Bitbucket, Jira, Chat, git</text></g>
+            <!-- row 1: the morning -->
+            <g class="fn r-code" data-n="src"><rect x="20" y="60" width="170" height="60" rx="12"/><text class="t" x="105" y="87" text-anchor="middle">Sources</text><text class="s" x="105" y="105" text-anchor="middle">Jira, Bitbucket, git, Chat</text></g>
             <g class="fn r-read" data-n="readers"><rect x="280" y="60" width="170" height="60" rx="12"/><text class="t" x="365" y="87" text-anchor="middle">Readers</text><text class="s" x="365" y="105" text-anchor="middle">plain code · 0 tokens</text></g>
-            <g class="fn r-verify" data-n="verifier"><rect x="540" y="60" width="170" height="60" rx="12"/><text class="t" x="625" y="87" text-anchor="middle">Verifier</text><text class="s" x="625" y="105" text-anchor="middle">Sonnet · re-checks facts</text></g>
-            <g class="fn r-brain big" data-n="brain"><rect x="800" y="55" width="190" height="70" rx="14"/><text class="t" x="895" y="86" text-anchor="middle">Brain</text><text class="s" x="895" y="106" text-anchor="middle">Opus · the one decider</text></g>
-            <!-- row 2: building -->
-            <g class="fn r-learn" data-n="lessons"><rect x="20" y="220" width="170" height="60" rx="12"/><text class="t" x="105" y="247" text-anchor="middle">Lessons</text><text class="s" x="105" y="265" text-anchor="middle">rules from past misses</text></g>
-            <g class="fn r-check" data-n="checker"><rect x="280" y="220" width="170" height="60" rx="12"/><text class="t" x="365" y="247" text-anchor="middle">Checker</text><text class="s" x="365" y="265" text-anchor="middle">Sonnet · criteria + lessons</text></g>
-            <g class="fn r-build" data-n="builder"><rect x="540" y="220" width="170" height="60" rx="12"/><text class="t" x="625" y="247" text-anchor="middle">Builder</text><text class="s" x="625" y="265" text-anchor="middle">Opus · its own worktree</text></g>
-            <g class="fn r-me me" data-n="go"><rect x="810" y="220" width="170" height="60" rx="12"/><text class="t" x="895" y="247" text-anchor="middle">Me: Go</text><text class="s" x="895" y="265" text-anchor="middle">approve in Needs you</text></g>
-            <!-- row 3: going out -->
-            <g class="fn r-brain" data-n="drafts"><rect x="280" y="380" width="170" height="60" rx="12"/><text class="t" x="365" y="407" text-anchor="middle">Drafts</text><text class="s" x="365" y="425" text-anchor="middle">prepared by the Brain</text></g>
-            <g class="fn r-me me" data-n="send"><rect x="540" y="380" width="170" height="60" rx="12"/><text class="t" x="625" y="407" text-anchor="middle">Me: Send</text><text class="s" x="625" y="425" text-anchor="middle">read, edit, tap</text></g>
-            <g class="fn r-code" data-n="out"><rect x="800" y="380" width="190" height="60" rx="12"/><text class="t" x="895" y="407" text-anchor="middle">Bitbucket · Jira · Chat</text><text class="s" x="895" y="425" text-anchor="middle">posted as me</text></g>
-            <!-- row 4: watching and learning -->
-            <g class="fn r-learn" data-n="learner"><rect x="20" y="530" width="170" height="60" rx="12"/><text class="t" x="105" y="557" text-anchor="middle">Learner</text><text class="s" x="105" y="575" text-anchor="middle">Opus · finds the cause</text></g>
-            <g class="fn r-qa" data-n="qa"><rect x="540" y="530" width="170" height="60" rx="12"/><text class="t" x="625" y="557" text-anchor="middle">Preview QA</text><text class="s" x="625" y="575" text-anchor="middle">Opus · tests the preview</text></g>
-            <g class="fn r-watch" data-n="watchers"><rect x="810" y="530" width="170" height="60" rx="12"/><text class="t" x="895" y="557" text-anchor="middle">Watchers</text><text class="s" x="895" y="575" text-anchor="middle">PRs · pipelines · previews</text></g>
+            <g class="fn r-brain big" data-n="brain"><rect x="540" y="55" width="190" height="70" rx="14"/><text class="t" x="635" y="86" text-anchor="middle">Brain</text><text class="s" x="635" y="106" text-anchor="middle">Opus · plans the day</text></g>
+            <g class="fn r-me me" data-n="approve"><rect x="810" y="60" width="170" height="60" rx="12"/><text class="t" x="895" y="87" text-anchor="middle">Me: Approve plan</text><text class="s" x="895" y="105" text-anchor="middle">tick items, one tap</text></g>
+            <!-- row 2: building and checking -->
+            <g class="fn r-code" data-n="queue"><rect x="810" y="220" width="170" height="60" rx="12"/><text class="t" x="895" y="247" text-anchor="middle">Queue</text><text class="s" x="895" y="265" text-anchor="middle">2 slots · 1 per branch</text></g>
+            <g class="fn r-build" data-n="builder"><rect x="540" y="220" width="170" height="60" rx="12"/><text class="t" x="625" y="247" text-anchor="middle">Builder</text><text class="s" x="625" y="265" text-anchor="middle">Opus · own chat, worktree</text></g>
+            <g class="fn r-check" data-n="review"><rect x="280" y="220" width="170" height="60" rx="12"/><text class="t" x="365" y="247" text-anchor="middle">code-review</text><text class="s" x="365" y="265" text-anchor="middle">skill · lessons for the diff</text></g>
+            <g class="fn r-qa" data-n="qa"><rect x="20" y="220" width="170" height="60" rx="12"/><text class="t" x="105" y="247" text-anchor="middle">QA agent</text><text class="s" x="105" y="265" text-anchor="middle">Sonnet · app + database</text></g>
+            <!-- row 3: shipping -->
+            <g class="fn r-build" data-n="ready"><rect x="20" y="380" width="170" height="60" rx="12"/><text class="t" x="105" y="407" text-anchor="middle">Ready in its chat</text><text class="s" x="105" y="425" text-anchor="middle">verdicts · diff · replies</text></g>
+            <g class="fn r-me me" data-n="ship"><rect x="350" y="380" width="170" height="60" rx="12"/><text class="t" x="435" y="407" text-anchor="middle">Me: Ship</text><text class="s" x="435" y="425" text-anchor="middle">commit · replies · PR</text></g>
+            <g class="fn r-code" data-n="out"><rect x="580" y="380" width="180" height="60" rx="12"/><text class="t" x="670" y="407" text-anchor="middle">Bitbucket · Chat</text><text class="s" x="670" y="425" text-anchor="middle">sent by Agent Hub code</text></g>
+            <g class="fn r-watch" data-n="watchers"><rect x="810" y="380" width="170" height="60" rx="12"/><text class="t" x="895" y="407" text-anchor="middle">Watchers</text><text class="s" x="895" y="425" text-anchor="middle">PRs · pipelines · Jira</text></g>
+            <!-- row 4: learning -->
+            <g class="fn r-learn" data-n="lessons"><rect x="215" y="530" width="170" height="60" rx="12"/><text class="t" x="300" y="557" text-anchor="middle">Lessons</text><text class="s" x="300" y="575" text-anchor="middle">rules matched to files</text></g>
+            <g class="fn r-learn" data-n="learner"><rect x="540" y="530" width="170" height="60" rx="12"/><text class="t" x="625" y="557" text-anchor="middle">Learner</text><text class="s" x="625" y="575" text-anchor="middle">Opus · once a day</text></g>
+            <!-- row 5: questions -->
+            <g class="fn r-ask" data-n="ask"><rect x="810" y="630" width="170" height="60" rx="12"/><text class="t" x="895" y="657" text-anchor="middle">Answer agent</text><text class="s" x="895" y="675" text-anchor="middle">Sonnet · read-only</text></g>
+            <g class="fn r-me me" data-n="sendreply"><rect x="540" y="630" width="170" height="60" rx="12"/><text class="t" x="625" y="657" text-anchor="middle">Me: Send reply</text><text class="s" x="625" y="675" text-anchor="middle">or Start builder</text></g>
 
             <g id="flow-dots-layer"></g>
           </svg>
@@ -421,9 +424,9 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
           </div>
           <div class="flow-bar" aria-hidden="true"><i id="flow-bar"></i></div>
           <figcaption class="flow-cap" id="flow-cap" aria-live="polite">
-            <div class="n">The whole loop</div>
-            <h3>Sources in at the top, lessons on the left, me in the dark boxes</h3>
-            <p>Read it like a snake: left to right along the top, back along the second row, out along the third. The bottom row watches what happened and feeds every miss back in as a lesson.</p>
+            <div class="n">The whole flow</div>
+            <h3>The plan along the top, the work below it, me in the dark boxes</h3>
+            <p>Read it like a snake: left to right along the top, back along the second row, out along the third. Watchers on the right bring new comments back into the same task, the fourth row turns reviewers' comments into lessons, and the last row answers questions from Chat.</p>
           </figcaption>
         </div>
       </figure>
@@ -439,31 +442,35 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
     const bar = document.getElementById('flow-bar')
     const playBtn = document.getElementById('flow-play')
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const STEP_MS = 4600
+    const STEP_MS = 5000
     const R = (cls, label) => `<span class="role ${cls}">${label}</span>`
     const STEPS = [
       { n: ['src', 'readers'], e: ['read'], who: R('r-me', 'Me') + R('r-read', 'Readers'), title: 'I open the laptop',
-        text: 'Signing in, unlocking or waking the laptop starts the day. Five readers fetch git worktrees, Bitbucket, Jira, Google Chat and Calendar, and yesterday\'s notebook in parallel. They are plain code, so this step costs no tokens.' },
-      { n: ['readers', 'verifier'], e: ['facts'], who: R('r-verify', 'Verifier · Sonnet'), title: 'Facts are checked',
-        text: 'Facts read straight from their source already count as verified. The verifier re-checks the rest, mainly yesterday\'s notebook, and marks each one verified, changed, wrong or couldn\'t check.' },
-      { n: ['verifier', 'brain'], e: ['verified'], who: R('r-brain', 'Brain · Opus'), title: 'The Brain plans the day',
-        text: 'The Brain is the only agent that decides. It reads verified facts only and orders the day: whatever of mine is broken or blocking someone, then work in progress, then new tickets. It proposes builder tasks with acceptance criteria.' },
-      { n: ['brain', 'go'], e: ['propose'], who: R('r-me', 'Me'), title: 'I tap Go',
-        text: 'Nothing gets built until I tick tasks in Needs you and tap Go. Code enforces two rules: new work only on my own tickets unless I ask, and work for a ticket with an open PR always goes on that PR\'s branch.' },
-      { n: ['go', 'builder'], e: ['go'], who: R('r-build', 'Builder · Opus'), title: 'A builder does the work',
-        text: 'Each task gets its own git worktree (the PR\'s branch for a review fix) with node_modules already linked. The builder follows the repo\'s skills, runs verify, and commits locally. It cannot push.' },
-      { n: ['builder', 'checker', 'lessons'], e: ['commits', 'rules'], who: R('r-check', 'Checker · Sonnet') + R('r-learn', 'Lessons'), title: 'A second agent reviews it',
-        text: 'The checker reviews the diff against every acceptance criterion and every lesson for the changed files, the way the team\'s reviewers do. Repeating a known lesson fails the check, whatever else passed.' },
-      { n: ['checker', 'drafts'], e: ['passed'], who: R('r-brain', 'Brain'), title: 'The Brain drafts what goes out',
-        text: 'Anything that would leave the laptop becomes a draft: a push or commit, a Bitbucket reply or PR, a Chat message, a Jira worklog, the PPL day log.' },
-      { n: ['drafts', 'send', 'out'], e: ['drafts', 'posts'], who: R('r-me', 'Me') + R('r-code', 'Agent Hub code'), title: 'I tap Send',
-        text: 'I read the draft, edit it if I want, and tap Send. Agent Hub\'s own code then posts it as me. No agent can post: a gate checks every tool call and blocks anything outward.' },
-      { n: ['out', 'watchers', 'qa', 'brain'], e: ['activity', 'preview', 'news'], who: R('r-watch', 'Watchers') + R('r-qa', 'Preview QA · Opus'), title: 'Watchers follow the PR',
-        text: 'Watchers poll Bitbucket with plain code: new review comments, pipelines (halted ones are resumed), previews. The news goes to the Brain. Once a preview is up, Preview QA tests the ticket on it in a browser.' },
-      { n: ['qa', 'watchers', 'learner', 'lessons'], e: ['qamiss', 'review', 'lesson'], who: R('r-learn', 'Learner · Opus'), title: 'Every miss becomes a lesson',
-        text: 'When a reviewer or Preview QA catches something we missed, the learner works out why and writes a lesson. Builders, the checker and the reviewer follow it from then on, so the same mistake isn\'t made twice.' },
+        text: 'Signing in, unlocking or waking the laptop starts the day. Readers fetch Jira (with my own token), Bitbucket, git worktrees, Google Chat and Calendar, PPL, yesterday\'s notebook and the open task chats. They are plain code, so this costs no tokens.' },
+      { n: ['readers', 'brain'], e: ['facts'], who: R('r-brain', 'Brain · Opus'), title: 'The Brain plans the day',
+        text: 'Facts come straight from the APIs, so nothing needs re-checking. The Brain orders the day: anything of mine that is broken or blocking someone, then work in progress, then review comments, then new tickets. For each item it writes a triage note: what is clear, what to check first, what is risky, what to ask. It also drafts the standup and the PPL start of day.' },
+      { n: ['brain', 'approve'], e: ['plan'], who: R('r-me', 'Me'), title: 'I tap Approve plan',
+        text: 'In Needs you or on Today, I tick the items I want and tap Approve plan. Each one becomes a task chat, in the plan\'s order, with the Brain\'s triage note as the builder\'s brief.' },
+      { n: ['approve', 'queue', 'watchers'], e: ['chats', 'back'], who: R('r-code', 'Queue') + R('r-watch', 'Watchers'), title: 'Some work starts by itself',
+        text: 'New review comments on my PRs and tickets labelled ai-ready do not wait for a plan: the PR watcher and the Jira check, every 5 minutes, put them in the queue. Review comments run first, then the plan\'s order, then ai-ready tickets, then Jira priority.' },
+      { n: ['queue', 'builder'], e: ['slot'], who: R('r-build', 'Builder · Opus'), title: 'A builder takes a free slot',
+        text: 'Up to two builders work at once: one task per branch, browser checks take turns, and a second builder starts only with 3 GB of memory free. Each task gets its own chat, session and git worktree: the PR\'s branch for review comments, a new branch from develop for a ticket.' },
+      { n: ['builder', 'review', 'lessons'], e: ['diff', 'lessons'], who: R('r-build', 'Builder') + R('r-check', 'code-review') + R('r-learn', 'Lessons'), title: 'code-review checks the diff',
+        text: 'For each review point the builder decides: fixed, already fixed, not an issue (with file:line) or my call. It changes code only for the real ones. Then the code-review skill reviews the uncommitted diff against the lessons for the changed files. Must-fix findings are fixed and reviewed again.' },
+      { n: ['review', 'qa', 'builder'], e: ['clean', 'fix'], who: R('r-qa', 'QA agent · Sonnet'), title: 'QA tests it in the running app',
+        text: 'The qa agent, with a fresh context, runs verify end to end and checks the running app against the database, on this worktree\'s own Vite. A failure goes back to the builder, at most 3 rounds. Commit & push stays off until review and QA have both run after the last code change.' },
+      { n: ['qa', 'ready'], e: ['passed'], who: R('r-build', 'Builder'), title: 'Ready, in its own chat',
+        text: 'The builder hands in its report: a verdict per point, the review and QA results, the files, a commit message in the format the repo\'s hook accepts, and reply drafts in my voice. My phone gets a notification. Nothing is committed yet.' },
+      { n: ['ready', 'ship', 'out'], e: ['check', 'sends'], who: R('r-me', 'Me') + R('r-code', 'Agent Hub code'), title: 'I tap Ship',
+        text: 'One tap commits only the listed files with the repo\'s hooks, merges any new commits on the branch first (never a force push), posts the replies and opens the PR with the team\'s reviewers. Each step also has its own button, or I type "ship it". Complete marks a task done as it stands.' },
+      { n: ['out', 'watchers', 'queue', 'brain', 'builder'], e: ['polled', 'back', 'news', 'taskevt'], who: R('r-watch', 'Watchers') + R('r-brain', 'Brain'), title: 'Watchers follow the PR',
+        text: 'New comments on the PR come back into the same task chat. A comment or approval saying it can be merged completes the task by itself, a thank-you needs nothing, and a later comment about a problem opens the task again. Review decisions, merges, failed pipelines and tasks that ask, fail or stall go to the Brain, which updates the plan in a short, fresh session. Routine pipeline news waits.' },
+      { n: ['watchers', 'ask', 'sendreply'], e: ['ask', 'reply'], who: R('r-ask', 'Answer agent · Sonnet') + R('r-me', 'Me'), title: 'A question gets a quick answer',
+        text: 'When someone asks me to check something in Google Chat, the Brain hands it to the answer agent; I can also type one into Ask a question. It reads develop\'s code, the databases and the Chat thread, changes nothing, and writes an answer and a reply draft in a minute or two, for cents instead of a builder\'s dollars. I tap Send reply to answer in the thread, or Start builder with a ticket when it needs code.' },
+      { n: ['watchers', 'learner', 'lessons', 'review'], e: ['reviews', 'lesson', 'lessons'], who: R('r-learn', 'Learner · Opus'), title: 'Every miss becomes a lesson',
+        text: 'Once a day the learner reads the reviewers\' comments, works out what review should have caught each one, and writes a rule for the files it applies to. code-review checks every later diff against it, so the same mistake is not made twice.' },
       { n: ['brain', 'src'], e: ['notebook'], who: R('r-brain', 'Brain'), title: 'The day wraps up',
-        text: 'At the end of the day the Brain writes the notebook: what\'s done, in progress or blocked, promises made, and what\'s next. Tomorrow\'s readers start from it, and the loop runs again.' }
+        text: 'At 18:30 the Brain writes the notebook: done, in progress, blocked, promises made, and what tomorrow starts with. It drafts the PPL end of day for me to Send. Tomorrow\'s readers start from the notebook.' }
     ]
     const nodes = [...svg.querySelectorAll('.fn')]
     const edges = [...svg.querySelectorAll('.fe')]
@@ -549,15 +556,15 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
       <div class="head">
         <div class="eyebrow">Principles</div>
         <h2>Six rules the whole system follows</h2>
-        <p class="lede">I planned it the way one person with one head would work: read everything first, decide once, then hand out the work.</p>
+        <p class="lede">One agent plans, many agents build, and every change is checked twice before I see it. What goes out is always my decision.</p>
       </div>
       <div class="rules">
-        <div><h3>Only one agent decides</h3><p>The Brain sets priorities and proposes tasks. Readers, the verifier, builders and checkers never change the plan.</p></div>
-        <div><h3>Facts are verified first</h3><p>A verifier re-checks each fact at its source. Facts it can't confirm are shown as "couldn't verify", never as true.</p></div>
-        <div><h3>Nothing posts without my tap</h3><p>Agents can't push, comment, message, change Jira or log time. They draft it, and Agent Hub's own code sends it only after I tap Send.</p></div>
-        <div><h3>The day starts when I do</h3><p>It starts when I open the laptop, not at 9:00. If I log in late or work past midnight, the day follows me.</p></div>
-        <div><h3>Code where code is enough</h3><p>Git, Bitbucket, Google and yesterday's notes are read by plain code at no token cost. Models are used only where judgment is needed.</p></div>
-        <div><h3>Every mistake becomes a lesson</h3><p>When a reviewer or QA catches something we missed, a learner writes a rule. Builders and the checker follow it from then on.</p></div>
+        <div><h3>The Brain plans, builders build</h3><p>The Brain orders the day and writes a triage note for each item. Builders never change the plan, and the Brain never writes code.</p></div>
+        <div><h3>One task, one chat</h3><p>Each ticket or PR gets its own chat, session and git worktree. Its whole history stays there, from the first comment to the merged PR.</p></div>
+        <div><h3>Review and QA before every commit</h3><p>code-review and the QA agent must run after the last code change. Agent Hub checks this in code, so the button stays off until they have.</p></div>
+        <div><h3>Nothing leaves without my tap</h3><p>Builders can't commit, push, comment, message anyone or change Jira. Agent Hub's own code does it when I tap Ship or type it in the chat.</p></div>
+        <div><h3>Code where code is enough</h3><p>Jira, Bitbucket, git, Google and PPL are read and watched by plain code at no token cost. Models run only where judgment is needed.</p></div>
+        <div><h3>Every mistake becomes a lesson</h3><p>When a reviewer catches something we missed, the learner writes a rule for those files, and code-review checks every later diff against it.</p></div>
       </div>
     </div>
   </section>
@@ -567,35 +574,36 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
       <div class="head">
         <div class="eyebrow">Architecture</div>
         <h2>Sources in, one server in the middle, me at the end</h2>
-        <p class="lede">A Node server on my laptop runs every agent as a Claude Agent SDK session. Each session gets its own tools, instructions and limits. I use it from my phone or my laptop.</p>
+        <p class="lede">A Node server on my laptop runs every agent as a Claude Agent SDK session. Each session gets its own tools, instructions and limits, and a hook checks every tool call before it runs.</p>
       </div>
       <div class="arch">
         <div class="col">
           <h3>Where facts come from</h3>
           <div class="src"><b>Bitbucket</b><span>My PRs, comments, reviews, pipelines, previews</span></div>
-          <div class="src"><b>Jira</b><span>My tickets, through the Atlassian connector</span></div>
+          <div class="src"><b>Jira</b><span>My tickets, read with my own token</span></div>
           <div class="src"><b>Google Chat &amp; Calendar</b><span>DMs, @mentions, today's meetings</span></div>
           <div class="src"><b>Git worktrees</b><span>Uncommitted and unpushed work</span></div>
           <div class="src"><b>PPL</b><span>My attendance day log</span></div>
-          <div class="src"><b>Postgres &amp; Chrome</b><span>Read-only DB queries, my signed-in browser</span></div>
+          <div class="src"><b>Postgres &amp; Chrome</b><span>Read-only DB queries through one db_query tool, my signed-in browser</span></div>
         </div>
         <div class="link" aria-hidden="true"><svg viewBox="0 0 36 24"><path d="M2 12h28m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="col hub">
           <h3>Agent Hub server (my laptop)</h3>
-          <div class="lane"><span class="tag">Always on</span><div class="row"><span class="role r-watch">PR watcher</span><span class="role r-watch">Pipeline watcher</span><span class="role r-watch">Google scout</span><span class="role r-code">PPL check</span></div></div>
-          <div class="lane"><span class="tag">Start of day</span><div class="row"><span class="role r-read">Readers</span><span class="role r-verify">Verifier</span><span class="role r-brain">Brain</span></div></div>
-          <div class="lane"><span class="tag">After my Go</span><div class="row"><span class="role r-build">Builder</span><span class="role r-check">Checker</span><span class="role r-qa">Preview QA</span></div></div>
-          <div class="lane"><span class="tag">After a mistake</span><div class="row"><span class="role r-learn">Learner</span><span class="role r-code">Lessons store</span></div></div>
-          <div class="lane gate"><span class="tag">Posting gate</span><p>Checks every tool call before it runs. Agents' outward actions are blocked; drafts wait for me.</p></div>
+          <div class="lane"><span class="tag">Always on</span><div class="row"><span class="role r-watch">PR watcher</span><span class="role r-watch">Pipeline watcher</span><span class="role r-watch">Jira check</span><span class="role r-watch">Google scout</span><span class="role r-code">PPL check</span></div></div>
+          <div class="lane"><span class="tag">Start of day</span><div class="row"><span class="role r-read">Readers</span><span class="role r-brain">Brain</span></div></div>
+          <div class="lane"><span class="tag">Task chats · 2 at once</span><div class="row"><span class="role r-code">Queue</span><span class="role r-build">Builders</span><span class="role r-check">code-review</span><span class="role r-qa">QA agent</span></div></div>
+          <div class="lane"><span class="tag">Questions · 1 at a time</span><div class="row"><span class="role r-ask">Answer agent</span><span class="role r-code">db_query</span></div></div>
+          <div class="lane"><span class="tag">Once a day</span><div class="row"><span class="role r-learn">Learner</span><span class="role r-code">Lessons store</span></div></div>
+          <div class="lane gate"><span class="tag">Posting gate</span><p>Checks every tool call before it runs. Agents' outward actions are blocked; Agent Hub sends only after my tap.</p></div>
         </div>
         <div class="link" aria-hidden="true"><svg viewBox="0 0 36 24"><path d="M2 12h28m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="col">
           <h3>Me</h3>
           <div class="src"><b>Today</b><span>The plan, Now / Next / Waiting on</span></div>
-          <div class="src"><b>Needs you</b><span>Go on tasks, Send on drafts, answers</span></div>
-          <div class="src"><b>Team</b><span>Every agent, its facts and its lessons</span></div>
-          <div class="src"><b>Push notifications</b><span>Only when I must know or act</span></div>
-          <div class="src"><b>Chats</b><span>Any Claude session, approvals on my phone</span></div>
+          <div class="src"><b>Tasks</b><span>Every task card, the queue, today in numbers</span></div>
+          <div class="src"><b>Needs you</b><span>Approve plan, drafts to Send, questions</span></div>
+          <div class="src"><b>Team</b><span>The Brain, the learner, lessons, token use</span></div>
+          <div class="src"><b>Chats</b><span>Any Claude session, with allow / deny cards</span></div>
         </div>
       </div>
     </div>
@@ -605,60 +613,136 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
     <div class="wrap">
       <div class="head">
         <div class="eyebrow">The day loop</div>
-        <h2>From opening the laptop to tomorrow's leftovers</h2>
-        <p class="lede">These ten steps run every working day. The three dark ones are where I come in; everything else runs by itself.</p>
+        <h2>From opening the laptop to tomorrow's notebook</h2>
+        <p class="lede">These nine steps run every working day. The three dark ones are where I come in; everything else runs by itself.</p>
       </div>
       <div class="loop">
         <div class="step me">
           <div class="num" aria-hidden="true"></div>
-          <div class="what"><div class="who"><span class="role r-me">Me</span><span class="role r-code">Windows scheduled task</span></div><h3>I open the laptop</h3><p>Sign-in, unlock or wake starts Agent Hub and <code>cswap auto</code>, which switches between my three Claude accounts as their usage runs low. A new day starts on a new date after a gap of 3 hours or more, so a late login or working past midnight still counts as one day.</p></div>
-          <div class="out"><b>Trigger</b>Presence ping, wake detection (45 s for the network), or opening the app</div>
+          <div class="what"><div class="who"><span class="role r-me">Me</span><span class="role r-code">Windows scheduled task</span></div><h3>I open the laptop</h3><p>Sign-in, unlock or wake starts Agent Hub and <code>cswap auto</code>, which switches between my Claude accounts as their usage runs low. A new day starts on a new date after a gap of 3 hours or more, so a late login or working past midnight still counts as one day.</p></div>
+          <div class="out"><b>Trigger</b>Presence ping, wake detection, or opening the app</div>
         </div>
         <div class="step">
           <div class="num" aria-hidden="true"></div>
-          <div class="what"><div class="who"><span class="role r-read">Git reader</span><span class="role r-read">Bitbucket reader</span><span class="role r-read">Yesterday's notebook</span><span class="role r-read">Jira reader</span><span class="role r-read">Google reader</span></div><h3>Gather</h3><p>Readers fetch facts in parallel, each with a link to its source. All five are plain code, so this step uses no tokens. Jira is read with my own token. They retry on network errors right after wake.</p></div>
-          <div class="out"><b>Output</b><ul><li>Leftovers: uncommitted or unpushed work, yesterday's promises</li><li>PRs, new comments, pipelines, reviews asked of me</li><li>My Jira tickets, DMs and @mentions, meetings</li></ul></div>
+          <div class="what"><div class="who"><span class="role r-read">Readers</span></div><h3>Gather</h3><p>Readers fetch facts in parallel, each with a link to its source. All of them are plain code, so this step uses no tokens and needs no verifier.</p></div>
+          <div class="out"><b>Output</b><ul><li>Leftovers: uncommitted or unpushed work, yesterday's promises</li><li>PRs, comments, pipelines, reviews asked of me</li><li>My Jira tickets, DMs and @mentions, meetings</li><li>Open task chats and where each one stands</li></ul></div>
         </div>
         <div class="step">
           <div class="num" aria-hidden="true"></div>
-          <div class="what"><div class="who"><span class="role r-verify">Verifier · Sonnet</span></div><h3>Verify</h3><p>Facts read directly by code count as verified already. What is left, mainly yesterday's notebook, is re-checked at its source.</p></div>
-          <div class="out"><b>Verdicts</b>verified · changed since · wrong · couldn't check</div>
-        </div>
-        <div class="step">
-          <div class="num" aria-hidden="true"></div>
-          <div class="what"><div class="who"><span class="role r-brain">Brain · Opus</span></div><h3>Plan</h3><p>The one decider reads only verified facts and plans like a senior developer would: first whatever of mine is broken or blocking someone, then work in progress, then new tickets.</p></div>
-          <div class="out"><b>Output</b><ul><li>Top tasks, with reasons and estimates</li><li>Proposed builder tasks with acceptance criteria, only on my own tickets that have no work yet (checked in code)</li><li>Standup draft, PPL start-of-day draft</li><li>Needs you, extras, risks</li></ul></div>
+          <div class="what"><div class="who"><span class="role r-brain">Brain · Opus</span></div><h3>Plan</h3><p>The Brain plans like a senior developer would: first whatever of mine is broken or blocking someone, then work in progress, then review comments, then new tickets. It fits work around meetings.</p></div>
+          <div class="out"><b>Output</b><ul><li>The order of the day and why</li><li>Plan items, each with a triage note that becomes the builder's brief</li><li>Standup and PPL start-of-day drafts</li></ul></div>
         </div>
         <div class="step me">
           <div class="num" aria-hidden="true"></div>
-          <div class="what"><div class="who"><span class="role r-me">Me</span></div><h3>I approve</h3><p>In Needs you I tick the tasks I want and tap <span class="youtap">Go</span>. I can drop a task and say why; the Brain learns from the reason.</p></div>
-          <div class="out"><b>Limit</b>Up to 6 builder tasks a day, one builder at a time</div>
+          <div class="what"><div class="who"><span class="role r-me">Me</span></div><h3>I approve the plan</h3><p>I tick the items I want and tap <span class="youtap">Approve plan</span>. Each one becomes a task chat in the plan's order.</p></div>
+          <div class="out"><b>Not in the plan</b>Review comments on my PRs and ai-ready tickets start by themselves</div>
         </div>
         <div class="step">
           <div class="num" aria-hidden="true"></div>
-          <div class="what"><div class="who"><span class="role r-build">Builder · Opus</span></div><h3>Build</h3><p>Each task gets a fresh git worktree, on the PR's own branch for review fixes. The builder runs the repo's skills and the verify skill before it commits locally. It never pushes. If the task leaves a real choice open, it stops and asks instead of guessing.</p></div>
-          <div class="out"><b>Output</b>Local commits, or a question for me through the Brain</div>
+          <div class="what"><div class="who"><span class="role r-code">Queue</span><span class="role r-build">Builders · Opus</span></div><h3>Build</h3><p>Two builders work at once, each in its own chat and worktree. A builder reads the ticket or the comments, asks in its chat when something is unclear, and fixes only what the code shows is real.</p></div>
+          <div class="out"><b>Rules</b>2 slots · one task per branch · browser checks take turns · 3 GB free memory for a second builder</div>
         </div>
         <div class="step">
           <div class="num" aria-hidden="true"></div>
-          <div class="what"><div class="who"><span class="role r-check">Checker · Sonnet</span></div><h3>Check</h3><p>A second agent reviews the diff against each acceptance criterion, the way the team's reviewers do: failure paths, async races, anything that could lose a user's data. It also checks every review lesson that applies to the changed files.</p></div>
-          <div class="out"><b>Rule</b>A diff that repeats a known lesson fails the check, whatever else passed</div>
-        </div>
-        <div class="step">
-          <div class="num" aria-hidden="true"></div>
-          <div class="what"><div class="who"><span class="role r-brain">Brain</span></div><h3>Draft</h3><p>The Brain prepares whatever should leave the machine, as drafts.</p></div>
-          <div class="out"><b>Draft types</b>git push · Bitbucket reply · Bitbucket PR · Chat DM · Jira worklog · PPL day log · note</div>
+          <div class="what"><div class="who"><span class="role r-check">code-review</span><span class="role r-qa">QA agent · Sonnet</span></div><h3>Check</h3><p>code-review reviews the diff against the lessons for its files, then the QA agent tests the running app and checks it against the database. A failure goes back to the builder in the same chat.</p></div>
+          <div class="out"><b>Rule</b>Both must run after the last code change, at most 3 rounds, or Commit &amp; push stays off</div>
         </div>
         <div class="step me">
           <div class="num" aria-hidden="true"></div>
-          <div class="what"><div class="who"><span class="role r-me">Me</span><span class="role r-code">Agent Hub code</span></div><h3>I send</h3><p>I read, edit if needed, and tap <span class="youtap">Send</span>. Agent Hub's own code then posts it as me. No agent is involved in the send. Before posting a PPL log it re-checks PPL, so a day is never ended twice.</p></div>
-          <div class="out"><b>Also here</b>Post the standup to a Chat space, log Jira time with my own token, remove clean worktrees</div>
+          <div class="what"><div class="who"><span class="role r-me">Me</span><span class="role r-code">Agent Hub code</span></div><h3>I ship</h3><p>I read the task card, look at the changes, edit a reply if I want, and tap <span class="youtap">Ship</span>. Agent Hub commits, pushes, posts the replies and opens the PR. No agent is involved in the send.</p></div>
+          <div class="out"><b>Also here</b>Tell the team in Google Chat, Complete, bring the changes to my own checkout, remove the worktree after a merge</div>
         </div>
         <div class="step">
           <div class="num" aria-hidden="true"></div>
-          <div class="what"><div class="who"><span class="role r-brain">Brain</span></div><h3>Wrap up</h3><p>At the end of the day the Brain writes the notebook: done, in progress, blocked, promises made, tomorrow. It drafts the PPL end-of-day log and checks Jira time that wasn't already logged through a commit's <code>#time</code>.</p></div>
+          <div class="what"><div class="who"><span class="role r-watch">Watchers</span><span class="role r-brain">Brain</span></div><h3>Follow up</h3><p>New comments go back into their task chat; an "OK to merge" completes the task, and a later problem opens it again. Only news that can change the plan reaches the Brain, and each update gets a short, fresh Brain session instead of one long one that carries old beliefs.</p></div>
+          <div class="out"><b>Wakes the Brain</b>Approvals, change requests, merges, failed pipelines, tasks that ask or fail, new tickets</div>
+        </div>
+        <div class="step">
+          <div class="num" aria-hidden="true"></div>
+          <div class="what"><div class="who"><span class="role r-brain">Brain</span><span class="role r-learn">Learner</span></div><h3>Wrap up</h3><p>At 18:30 the Brain writes the notebook: done, in progress, blocked, promises made, tomorrow. It drafts the PPL end of day and any Jira worklog. The learner turns the day's review comments into lessons, in one batch.</p></div>
           <div class="out"><b>Becomes</b>Tomorrow's leftovers, read by step 2</div>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="task">
+    <div class="wrap">
+      <div class="head">
+        <div class="eyebrow">A task, up close</div>
+        <h2>Everything about one task sits in one card</h2>
+        <p class="lede">Each task chat opens with a card. While the builder works it shows the step it is on and the cost so far. When the builder is done, it shows what was decided, what was checked, and what is waiting for me.</p>
+      </div>
+      <div class="task-split">
+        <div class="tcard" aria-label="Example task card">
+          <div class="tc-top"><span class="pill ready">Ready</span><b>3 review comments on PR #6085</b><span class="pill">$4.10</span></div>
+          <div class="tc-meta">code-review: ran · QA: passed · 2 files, +18 −4 · not committed · 0 of 2 replies posted</div>
+          <div class="tc-body">
+            <div class="pt"><span class="pill ready">Fixed</span><span><b>Down on the last row waits for the load in flight</b> <span class="n">· eventTimeline.js</span></span></div>
+            <div class="pt"><span class="pill info">Not an issue</span><span><b>The tab total looks wrong</b> <span class="n">· it counts that tab's loaded events, as intended (EventDrawer.vue:212)</span></span></div>
+            <div class="pt"><span class="pill warn">Your call</span><span><b>Keep the old sort when the drawer reopens?</b></span></div>
+            <div class="opts" aria-hidden="true"><span class="opt">Keep the old sort</span><span class="opt">Reset to newest first</span></div>
+            <div class="draft">Fixed in {commit}: Down now waits for the page that is loading.<small>Reply draft · to comment 1 · {commit} is filled in when it posts</small></div>
+          </div>
+          <div class="tc-btns" aria-hidden="true"><span class="tb">Changes</span><span class="tb main">Ship</span><span class="tb">Edit replies</span><span class="tb ok">Complete</span></div>
+          <div class="tc-note">An example card, not a real task.</div>
+        </div>
+        <div>
+          <div class="ctl">
+            <div><b>Ship</b><span>Everything still waiting, in order: commit and push, post the replies, open the PR. It stops at the first step that fails and says what was done.</span></div>
+            <div><b>Your call options</b><span>One tap sends my answer to the builder, which carries on in the same chat.</span></div>
+            <div><b>One step only</b><span>Commit &amp; push only, Post replies only, Open PR only.</span></div>
+            <div><b>Tell the team</b><span>Posts the new PR's title and link to the team's Google Chat space.</span></div>
+            <div><b>Ready to merge</b><span>Shown once the PR is approved, its pipeline passed and nothing of the task is waiting. My phone is told once; I merge in Bitbucket.</span></div>
+            <div><b>Move to &lt;status&gt;</b><span>The Jira step the card suggests: Preview Testing when the PR is up, Develop Testing after the merge. Every other allowed move is in its menu.</span></div>
+            <div><b>Complete</b><span>Marks the task done as it stands. Nothing is sent, anything left is named, and new comments still reopen it.</span></div>
+            <div><b>Try again · Start fixing</b><span>Restarts a failed task, or turns an investigation into a fix.</span></div>
+            <div><b>Remove worktree</b><span>After a merge. Refused if anything uncommitted would be lost.</span></div>
+            <div><b>Bring changes to my checkout</b><span>Puts the task's branch and its files into my own checkout in seconds, to run or test there. It stops if my checkout has changes, unless I say to stash them. From a terminal: <code>node scripts/to-local.mjs FM-1234</code>.</span></div>
+          </div>
+          <div class="cmds" aria-label="Typed commands">
+            <span class="cmd">commit and push</span><span class="cmd">post the reply</span><span class="cmd">open the PR</span><span class="cmd">ship it</span><span class="cmd">tell the team</span><span class="cmd">mark it done</span><span class="cmd">bring changes to local</span>
+          </div>
+          <p class="tok-note">The same actions, typed in the task's chat. Anything longer goes to the builder as an instruction.</p>
+        </div>
+      </div>
+      <div class="sub-head"><h3>Two builders, without stepping on each other</h3></div>
+      <div class="grid">
+        <div class="card"><span class="k">At most 2</span><p>Two builders fit in memory next to my own work. A third task waits in the queue.</p></div>
+        <div class="card"><span class="k">One per branch</span><p>Two fixes for the same PR would both push to its branch, so the second waits.</p></div>
+        <div class="card"><span class="k">Browser takes turns</span><p>QA holds a browser lock, so two builders never click through the same app at once.</p></div>
+        <div class="card"><span class="k">Memory check</span><p>A second builder starts only when 3 GB is free.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="checks">
+    <div class="wrap">
+      <div class="head">
+        <div class="eyebrow">Before commit and push</div>
+        <h2>Five checks between a builder and the PR</h2>
+        <p class="lede">The first two are agents. The other three are code that runs when I tap Ship. Agent Hub refuses Commit &amp; push until code-review and QA have both run after the last code change.</p>
+      </div>
+      <div class="grid">
+        <div class="card"><span class="role r-check" style="align-self:flex-start">1 · code-review</span><p>Reviews the uncommitted diff the way the team does, against the review lessons for the changed files. The builder fixes every must-fix finding and reviews again.</p></div>
+        <div class="card"><span class="role r-qa" style="align-self:flex-start">2 · QA agent</span><p>Runs verify end to end (lint, jest, harness, HTTP smoke, UI) and checks the running app against the database. It reports pass or fail per point, with evidence, and runs once at the end.</p></div>
+        <div class="card"><span class="role r-code" style="align-self:flex-start">3 · Commit message</span><p>Checked against the repo's commit-msg rule before the commit: <code>fix: fm-7688 #time 1h 30m …</code>. A <code>tenant=</code> prefix moves to the PR title.</p></div>
+        <div class="card"><span class="role r-code" style="align-self:flex-start">4 · Repo hooks</span><p>The commit runs the repo's own hooks, as it would for me. Only the files the builder listed are committed.</p></div>
+        <div class="card"><span class="role r-code" style="align-self:flex-start">5 · Safe push</span><p>New commits on the branch are merged first. A conflict undoes the merge and nothing is pushed. Never a force push.</p></div>
+      </div>
+      <div class="sub-head"><h3>When a check finds a problem</h3></div>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>Finding</th><th>What happens</th></tr></thead>
+          <tbody>
+            <tr><td class="what-row">Must fix</td><td>The builder fixes it and code-review runs again.</td></tr>
+            <tr><td class="what-row">A design question</td><td>No code change. The builder asks me in the chat, with options I can tap.</td></tr>
+            <tr><td class="what-row">QA fails</td><td>The builder fixes it, then code-review and QA run again, because the fix is new code.</td></tr>
+            <tr><td class="what-row">Fails without the change too</td><td>Marked pre-existing, with proof, and not fixed in this task.</td></tr>
+            <tr><td class="what-row">QA can't run</td><td>Reported as blocked, never as passed.</td></tr>
+            <tr><td class="what-row">Still failing after 3 rounds</td><td>The builder stops and says what still fails and what it tried. My reply in the chat steers it.</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </section>
@@ -667,39 +751,19 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
     <div class="wrap">
       <div class="head">
         <div class="eyebrow">Always on</div>
-        <h2>Watchers poll with code, the Brain decides</h2>
-        <p class="lede">Between start of day and wrap-up, plain code polls the sources. A model is involved only when something actually happened.</p>
+        <h2>Watchers poll with code, models only when something happened</h2>
+        <p class="lede">Plain code polls the sources all day. New work goes straight into the queue; news that can change the plan goes to the Brain.</p>
       </div>
-      <div class="watch">
-        <div class="card"><span class="role r-watch">PR watcher</span><span class="every">every 5 min · my open PRs</span><ul><li>New comments and replies, with file and line</li><li>Approvals, change requests, merges</li><li>Each reviewer comment also goes to the learner</li></ul></div>
-        <div class="card"><span class="role r-watch">Pipeline watcher</span><span class="every">every 3 min · my PRs' pipelines</span><ul><li>Resumes a halted pipeline by itself, one per environment</li><li>Reads the failing step's log</li><li>Preview link up or down; stuck over 45 min</li></ul></div>
-        <div class="card"><span class="role r-watch">Google scout</span><span class="every">every 5 min</span><ul><li>New Chat DMs and @mentions</li><li>Secrets in messages are hidden before any agent sees them</li></ul></div>
-        <div class="card"><span class="role r-code">PPL check</span><span class="every">every 2 h</span><ul><li>Notices when the PPL sign-in expires</li><li>Needs you shows a sign-in card (email code)</li></ul></div>
+      <div class="grid">
+        <div class="card"><span class="role r-watch" style="align-self:flex-start">PR watcher</span><span class="every">every 5 min · my open PRs</span><ul><li>Comments that ask for work start or join that PR's task chat</li><li>"OK to merge" or an approval completes the task; a thank-you needs nothing</li><li>A later comment about a problem opens a done task again</li><li>Approvals, change requests and merges go to the Brain; a merge marks the task done</li></ul></div>
+        <div class="card"><span class="role r-watch" style="align-self:flex-start">Pipeline watcher</span><span class="every">every 3 min · my PRs' pipelines</span><ul><li>Resumes a halted pipeline by itself, even when Bitbucket shows its build as stopped</li><li>Reads the failing step's log</li><li>Preview link up or down; stuck over 45 min</li></ul></div>
+        <div class="card"><span class="role r-watch" style="align-self:flex-start">Jira check</span><span class="every">every 5 min · my tickets</span><ul><li>A ticket labelled ai-ready starts a task chat by itself</li><li>Any other new ticket waits for Start, Investigate first or Not now</li></ul></div>
+        <div class="card"><span class="role r-watch" style="align-self:flex-start">Google scout</span><span class="every">every 5 min</span><ul><li>New Chat DMs and @mentions</li><li>Secrets in messages are hidden before any agent sees them</li><li>A question for me goes to the answer agent, through the Brain</li></ul></div>
+        <div class="card"><span class="role r-code" style="align-self:flex-start">PPL check</span><span class="every">every 2 h</span><ul><li>Notices when the PPL sign-in expires</li><li>Needs you shows a sign-in card</li></ul></div>
       </div>
       <div class="funnel">
         <span class="role r-brain">Brain inbox</span>
-        <p>Every watcher reports into the Brain's inbox, so I hear one voice instead of four. The Brain updates the board, proposes a task, writes a draft, or sends a push only if I need to act now.</p>
-      </div>
-    </div>
-  </section>
-
-  <section id="qa">
-    <div class="wrap">
-      <div class="head">
-        <div class="eyebrow">Preview QA</div>
-        <h2>A QA pass before the QA team sees it</h2>
-        <p class="lede">When a pipeline goes green and its preview site is live, the preview QA agent tests the preview against the Jira ticket.</p>
-      </div>
-      <div class="arch">
-        <div class="col"><h3>Trigger</h3><div class="src"><b>Pipeline passed</b><span>Reported by the pipeline watcher</span></div><div class="src"><b>Preview is up</b><span>https://&lt;ticket&gt;.preview.fams.dev</span></div></div>
-        <div class="link" aria-hidden="true"><svg viewBox="0 0 36 24"><path d="M2 12h28m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-        <div class="col"><h3><span class="role r-qa">Preview QA · Opus</span></h3>
-          <div class="src"><b>Reads the ticket</b><span>Description, acceptance criteria, comments</span></div>
-          <div class="src"><b>Drives the preview</b><span>Playwright or my Chrome; clicks only on preview and demo hosts</span></div>
-          <div class="src"><b>Only test accounts</b><span>The repo's documented QA logins; never anyone's own password</span></div>
-        </div>
-        <div class="link" aria-hidden="true"><svg viewBox="0 0 36 24"><path d="M2 12h28m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-        <div class="col"><h3>Result</h3><div class="src"><b>Each requirement</b><span>Met or not, with evidence</span></div><div class="src"><b>On Today and to the Brain</b><span>A failure becomes a task or a question</span></div><div class="src"><b>Failures teach</b><span>The learner asks what should have caught it</span></div></div>
+        <p>Routine news (a pipeline passed, a preview came up) waits for tomorrow's facts. What can change the plan wakes the Brain, which answers in a short, fresh session and pushes a notification only if I must act now.</p>
       </div>
     </div>
   </section>
@@ -709,40 +773,37 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
       <div class="head">
         <div class="eyebrow">Learning loop</div>
         <h2>A mistake caught once is checked every time after</h2>
-        <p class="lede">When a reviewer comments on one of my PRs, the question is what review should have caught it before the PR went up. The learner answers that and writes the answer down as a rule.</p>
+        <p class="lede">When a reviewer comments on one of my PRs, the question is what review should have caught it before the PR went up. The learner answers that and writes the answer down as a rule for the files it applies to.</p>
       </div>
       <div class="learn">
         <div class="col"><h3>What got past us</h3>
-          <div class="src"><b>A reviewer's comment</b><span>On any of my PRs, live or from the last 30 days</span></div>
-          <div class="src"><b>A failed check</b><span>The checker caught a builder's mistake</span></div>
-          <div class="src"><b>A failed preview check</b><span>The PR passed review but missed the ticket</span></div>
-          <div class="src"><b>What the Brain hears</b><span>A QA FAIL on Jira, me rejecting a builder's work</span></div>
+          <div class="src"><b>A reviewer's comment</b><span>On any of my PRs, collected through the day</span></div>
+          <div class="src"><b>One batch a day</b><span>At wrap-up, or the next morning if the day was never wrapped up</span></div>
         </div>
         <div class="link" aria-hidden="true"><svg viewBox="0 0 36 24"><path d="M2 12h28m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="col"><h3><span class="role r-learn">Learner · Opus</span></h3>
           <div class="src"><b>Reads the code first</b><span>The PR diff and the surrounding code</span></div>
           <div class="src"><b>Separates mistakes from the rest</b><span>Skips praise, questions, product decisions and one reviewer's taste</span></div>
-          <div class="src"><b>Writes a checkable rule</b><span>"When &lt;situation&gt;, check &lt;thing&gt;", who it's for, which files</span></div>
+          <div class="src"><b>Writes a checkable rule</b><span>"When &lt;situation&gt;, check &lt;thing&gt;", with the files it applies to</span></div>
           <div class="src"><b>Never duplicates</b><span>A repeat reinforces the old lesson and can sharpen its wording</span></div>
         </div>
         <div class="link" aria-hidden="true"><svg viewBox="0 0 36 24"><path d="M2 12h28m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="col"><h3>Where lessons go</h3>
-          <div class="src"><b><span class="role r-build">Builders</span></b><span>Written into their instructions</span></div>
-          <div class="src"><b><span class="role r-check">Checker</span></b><span>Checks each diff against them; a repeat fails the check and counts as "caught"</span></div>
-          <div class="src"><b><span class="role r-qa">Preview QA</span></b><span>Things to try on the preview</span></div>
-          <div class="src"><b>My own reviews</b><span>My ai-developer agent's self-review and <code>/code-review</code> check review-lessons.md too</span></div>
+          <div class="src"><b><span class="role r-build">Builders</span></b><span>Repo-wide lessons in their instructions, plus the ones for the files they changed</span></div>
+          <div class="src"><b><span class="role r-check">code-review</span></b><span>Checks each diff against the lessons for its files; a repeat is a finding</span></div>
+          <div class="src"><b>My own reviews</b><span>My ai-developer agent and <code>/code-review</code> run the same check</span></div>
         </div>
       </div>
-      <p class="lede">So far: <b>17 lessons</b>, all learned from real reviews and checks of my PRs.</p>
+      <p class="lede">So far: <b>30 lessons</b>, all learned from real reviews of my PRs. <code>lessons.mjs --diff</code> prints only the ones that match the changed folders, so a review reads a handful, not all 30.</p>
       <div class="example">
         <div class="quote">
-          <div class="src-line">Reviewer comment · PR #5750 · src/modules/livemonitoring/frontend/Index.vue:539</div>
-          <p>"On a refresh this can still load the full list. <code>getView</code> is read right after <code>fetchDefinition()</code>, but the saved views come from <code>viewStore.fetchViews()</code> in <code>ModuleViewLayout</code>, and this page does not wait for it."</p>
+          <div class="src-line">What got past us · PR #5750 · caught by Usama</div>
+          <p>Live monitoring's <code>onMounted</code> read <code>getView</code> right after <code>fetchDefinition()</code>. On a refresh <code>/user/get_views</code> landed later, the org filter went empty and the full list loaded while the UI showed the saved org.</p>
         </div>
         <div class="lesson">
           <span class="role r-learn">Lesson written by the learner</span>
-          <p style="margin-top:10px">When a module page builds its first fetch from saved-view config (<code>getView</code>), check that it awaits <code>viewStore.loaded || viewStore.fetchViews()</code> first. <code>ModuleViewLayout</code> loads views in parallel, so on a refresh the fetch runs unfiltered while the UI shows the saved filter.</p>
-          <div class="meta">for builder, checker · src/modules/**/frontend/** · missed by self-review</div>
+          <p style="margin-top:10px">When a request filter comes from async-loaded state (a tag's zone ids; saved view config fetched in a parent layout's <code>onBeforeMount</code>, which Vue doesn't await), check the request awaits it (<code>viewStore.loaded || viewStore.fetchViews()</code>) instead of sending an empty or sentinel filter.</p>
+          <div class="meta">src/{frontend,modules/*/frontend}/**</div>
         </div>
       </div>
     </div>
@@ -756,12 +817,13 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
         <p class="lede">A hook checks every tool call before it runs. These limits live in code, not only in the instructions, so an agent can't talk its way past them.</p>
       </div>
       <div class="gates">
-        <div class="gate-card"><h3>Posting</h3><div class="ok-no"><div class="yes"><b>Agents may</b>Read Bitbucket, Jira, Chat; commit locally in their own worktree; write drafts</div><div class="no"><b>Blocked</b>git push, PR comments, Chat messages, Jira changes, worklogs, PPL day end, any outward write</div></div></div>
+        <div class="gate-card"><h3>Posting</h3><div class="ok-no"><div class="yes"><b>Builders may</b>Read Bitbucket, Jira and Chat; change code in their own worktree; write reply drafts and a report</div><div class="no"><b>Blocked</b>git commit and push, PR comments, Chat messages, Jira changes, worklogs, PPL: Agent Hub sends these after my tap</div></div></div>
         <div class="gate-card"><h3>My browser</h3><div class="ok-no"><div class="yes"><b>Agents may</b>Open, read and screenshot any page in my signed-in Chrome</div><div class="no"><b>Only on test sites</b>Clicking, typing and scripts: previews, the design demo and localhost only</div></div></div>
-        <div class="gate-card"><h3>Databases</h3><div class="ok-no"><div class="yes"><b>Agents may</b>Run one SELECT, WITH or EXPLAIN per query</div><div class="no"><b>Blocked or asked</b>Writes and second statements are blocked; production databases ask me on my phone first</div></div></div>
-        <div class="gate-card"><h3>Identity &amp; secrets</h3><div class="ok-no"><div class="yes"><b>Built in</b>My Jira account id is pinned; Bitbucket calls go through a helper that signs them</div><div class="no"><b>Never</b>Agents never print tokens or type passwords; time is logged with my own token</div></div></div>
-        <div class="gate-card"><h3>Builder work</h3><div class="ok-no"><div class="yes"><b>Allowed</b>New ticket work on tickets assigned to me in Jira, with no branch or commits yet</div><div class="no"><b>Refused, with the reason</b>Someone else's ticket, or one I already fixed, unless I ask for it myself</div></div></div>
-        <div class="gate-card"><h3>Shared installs</h3><div class="ok-no"><div class="yes"><b>Agents may</b>Use the shared node_modules linked into their worktree</div><div class="no"><b>Blocked</b>npm install into the shared copy; deleting a worktree removes only the link</div></div></div>
+        <div class="gate-card"><h3>Databases</h3><div class="ok-no"><div class="yes"><b>Runs without asking</b>One plain SELECT, WITH or EXPLAIN per query, production included</div><div class="no"><b>Asks or blocked</b>Anything that writes; on production it asks me first</div></div></div>
+        <div class="gate-card"><h3>Tools in a task</h3><div class="ok-no"><div class="yes"><b>Builders get</b>db_query, one read-only tool over staging and the Postgres databases, each started on its first query; Playwright, added when the QA agent starts; Jira through Agent Hub's own read-only tool</div><div class="no"><b>Left out</b>Every other MCP server and all claude.ai connectors. None of these servers start with the session (measured: 30.9 s to start with all of them, 2.4 s with none)</div></div></div>
+        <div class="gate-card"><h3>Answer agent</h3><div class="ok-no"><div class="yes"><b>May</b>Read develop's code, the databases, the Chat thread and Jira</div><div class="no"><b>Blocked</b>Changing files and posting anything; its reply goes out only when I tap Send reply</div></div></div>
+        <div class="gate-card"><h3>Identity &amp; secrets</h3><div class="ok-no"><div class="yes"><b>Built in</b>My Jira account id is pinned; Bitbucket calls go through a helper that signs them</div><div class="no"><b>Never</b>Agents never print tokens or type passwords</div></div></div>
+        <div class="gate-card"><h3>Shared installs</h3><div class="ok-no"><div class="yes"><b>Agents may</b>Use the shared node_modules linked into their worktree</div><div class="no"><b>Blocked</b>npm install into the shared copy; removing a worktree removes only the link</div></div></div>
       </div>
     </div>
   </section>
@@ -770,21 +832,21 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
     <div class="wrap">
       <div class="head">
         <div class="eyebrow">Models</div>
-        <h2>The strongest model where a decision is made</h2>
-        <p class="lede">Deciding, building, learning and preview QA get Opus. Checking gets Sonnet. Fetching Jira is now plain code with my own token, so it needs no model at all.</p>
+        <h2>The strongest model where code is written or a plan is made</h2>
+        <p class="lede">Planning, building and learning get Opus. The checks run as Sonnet sub-agents with a fresh context, so they don't inherit the builder's reasoning. Questions get a Sonnet answer agent of their own. Reading and watching is plain code.</p>
       </div>
       <div class="tbl">
         <table>
           <thead><tr><th>Role</th><th>Model</th><th>Can</th><th>Why this model</th></tr></thead>
           <tbody>
-            <tr><td><span class="role r-brain">Brain</span></td><td class="m">Opus</td><td>Plan, propose, draft, notify, journal, record lessons</td><td class="why">The only decider; a bad call costs the whole day</td></tr>
-            <tr><td><span class="role r-build">Builder</span></td><td class="m">Opus</td><td>Edit code, run verify, commit locally</td><td class="why">Writes the code reviewers will read</td></tr>
+            <tr><td><span class="role r-brain">Brain</span></td><td class="m">Opus</td><td>Plan the day, write triage notes, draft, notify, wrap up</td><td class="why">A bad plan costs the whole day</td></tr>
+            <tr><td><span class="role r-build">Builder</span></td><td class="m">Opus</td><td>Change code in its worktree, run the checks, hand in a report</td><td class="why">Writes the code reviewers will read</td></tr>
+            <tr><td><span class="role r-check">code-review</span></td><td class="m">Sonnet</td><td>Review the diff against the lessons for its files</td><td class="why">A second pair of eyes, run by the builder as a sub-agent</td></tr>
+            <tr><td><span class="role r-qa">QA agent</span></td><td class="m">Sonnet</td><td>Run verify, drive the app, check it against the database</td><td class="why">Careful testing with a fresh context</td></tr>
+            <tr><td><span class="role r-ask">Answer agent</span></td><td class="m">Sonnet</td><td>Read code on develop, the databases and the Chat thread; write an answer and a reply draft</td><td class="why">A question needs reading, not building: cents, not a $5–8 investigation</td></tr>
             <tr><td><span class="role r-learn">Learner</span></td><td class="m">Opus</td><td>Read code and reviews, write lessons</td><td class="why">Its rules steer every later review</td></tr>
-            <tr><td><span class="role r-verify">Verifier</span></td><td class="m">Sonnet</td><td>Re-read facts at their source</td><td class="why">Careful reading, no judgment calls</td></tr>
-            <tr><td><span class="role r-check">Checker</span></td><td class="m">Sonnet</td><td>Read the diff, run tests, judge criteria</td><td class="why">A second pair of eyes, different from the builder</td></tr>
-            <tr><td><span class="role r-qa">Preview QA</span></td><td class="m">Opus</td><td>Drive the preview, compare with the ticket</td><td class="why">It judges the work against the ticket before QA sees it</td></tr>
-            <tr><td><span class="role r-read">Jira reader</span></td><td class="m">code</td><td>Search and read my tickets with my own Jira token</td><td class="why">No tokens, and it reads as me, not as whoever the connector is signed in as</td></tr>
-            <tr><td><span class="role r-watch">Watchers, other readers</span></td><td class="m">code</td><td>Poll Bitbucket, Git, Google, PPL</td><td class="why">No tokens until something happens</td></tr>
+            <tr><td><span class="role r-read">Readers, watchers</span></td><td class="m">code</td><td>Read and poll Jira, Bitbucket, git, Google, PPL</td><td class="why">No tokens until something happens</td></tr>
+            <tr><td><span class="role r-code">Queue, Ship</span></td><td class="m">code</td><td>Start tasks, commit, push, post, open PRs</td><td class="why">What goes out is never an agent's call</td></tr>
           </tbody>
         </table>
       </div>
@@ -805,14 +867,14 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
           <div>
             <h3 style="margin-bottom:12px">Token use · last 14 days</h3>
             <div class="tok-compare" id="live-groups"></div>
-            <h3 style="margin:24px 0 12px">One Brain flow by role · new tokens</h3>
+            <h3 style="margin:24px 0 12px">Agent Hub by role · new tokens</h3>
             <div class="tok-bars" id="live-roles"></div>
           </div>
           <div>
             <h3 style="margin-bottom:12px">New tokens per day</h3>
             <div class="days" id="live-days"></div>
-            <div class="days-key"><span><i style="background:var(--c-brain)"></i>One Brain flow</span><span><i style="background:var(--muted)"></i>Manual sessions</span></div>
-            <h3 style="margin:24px 0 12px">Today's tasks</h3>
+            <div class="days-key"><span><i style="background:var(--c-brain)"></i>Agent Hub</span><span><i style="background:var(--muted)"></i>Manual sessions</span></div>
+            <h3 style="margin:24px 0 12px">Task chats</h3>
             <div class="live-list" id="live-tasks"></div>
           </div>
         </div>
@@ -825,11 +887,12 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
     const $ = id => document.getElementById(id)
     const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
     const tok = n => n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n || 0)
+    const usd = n => `$${(n || 0).toFixed((n || 0) >= 100 ? 0 : 2)}`
     const time = ts => ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'
-    const STAGE = { gathering: 'Gathering facts', verifying: 'Verifying facts', planning: 'Planning', ready: 'Plan ready', running: 'Running', wrapping: 'Wrapping up', wrapped: 'Wrapped up', failed: 'Needs a restart' }
-    const TASK = { done: 'done', running: 'building', checking: 'checking', approved: 'queued', proposed: 'waiting for Go', 'proposed-later': 'waiting for Go', question: 'asking', blocked: 'blocked', failed: 'failed', dropped: 'dropped', superseded: 'replaced' }
+    const STAGE = { gathering: 'Gathering facts', verifying: 'Checking facts', planning: 'Planning', ready: 'Plan ready', running: 'Running', wrapping: 'Wrapping up', wrapped: 'Wrapped up', failed: 'Needs a restart' }
+    const TASK = { offered: 'waiting for Start', queued: 'queued', running: 'working', ready: 'ready for me', question: 'asking', blocked: 'blocked', failed: 'failed', done: 'done', closed: 'closed' }
     // only when Agent Hub itself serves the page: then the browser's Agent Hub sign-in reaches the API
-    const fromHub = /^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.pathname.startsWith('/flow')
+    const fromHub = /^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost|[a-z0-9-]+\.[a-z0-9-]+\.ts\.net)$/.test(location.hostname) && location.pathname.startsWith('/flow')
     if (!fromHub) return
     const get = p => fetch(p, { credentials: 'same-origin' }).then(r => {
       if (r.status === 401) throw Object.assign(new Error('signin'), { signin: true })
@@ -837,42 +900,46 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
       return r.json()
     })
     const kpi = (n, label, sub = '') => `<div class="kpi"><b>${esc(n)}</b><span>${esc(label)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`
-    function render (me, u) {
+    function render (me, u, ts, rep) {
       const b = me.brain || {}
       const d = b.day
-      const tasks = d?.tasks || []
-      const count = st => tasks.filter(t => st.includes(t.status)).length
-      const drafts = d?.drafts || []
+      const all = ts.tasks || []
+      const today = rep.tasks || []
+      const tot = rep.totals || {}
+      const working = all.filter(t => t.working).length
+      const queued = all.filter(t => t.status === 'queued').length
+      const mine = all.filter(t => ['ready', 'question', 'blocked', 'failed'].includes(t.status)).length
+      const shipped = all.filter(t => (t.commits || []).some(c => new Date(c.at).toLocaleDateString('en-CA') === rep.date)).length
       const review = (b.lessons || []).filter(l => (l.for || []).some(r => r !== 'brain'))
-      const caught = review.reduce((n, l) => n + (l.caught || 0), 0)
       const prw = (me.watchers || []).find(w => w.key === 'prwatch')
       const ppw = (me.watchers || []).find(w => w.key === 'pipewatch')
       $('live-kpis').innerHTML = [
-        kpi(d ? (STAGE[d.stage] || d.stage) : 'Not started', 'Today', d ? `started ${time(d.startedAt)}, ${({ laptop: 'laptop opened', app: 'app opened', wake: 'laptop woke', start: 'Agent Hub started', manual: 'started by me' })[d.trigger] || d.trigger}` : ''),
-        kpi(d ? d.counts.facts : 0, 'Facts read today', d ? `${d.counts.verified} verified at the source` : ''),
-        kpi(drafts.filter(x => x.status === 'waiting').length, 'Drafts waiting for me', `${drafts.filter(x => x.status === 'sent').length} sent today`),
-        kpi(review.length, 'Review lessons', `${caught} caught before a PR · ${b.learning?.runs?.length || 0} learner runs`),
+        kpi(d ? (STAGE[d.stage] || d.stage) : 'Not started', 'Today', d ? `started ${time(d.startedAt)}` : ''),
+        kpi(today.length, 'Task chats today', `${shipped} committed · ${mine} waiting for me`),
+        kpi(working, 'Builders working', `${queued} queued · ${ts.slots ?? 2} slots · ${ts.freeGb ?? '-'} GB free`),
+        kpi(usd(tot.agentHub), 'Spent today', `tasks ${usd(tot.tasks)} · Brain ${usd(tot.brain)} · learner ${usd(tot.learner)}`),
+        kpi(review.length, 'Review lessons', `${b.learning?.runs?.length || 0} learner runs`),
         kpi(prw?.prs?.length || 0, 'PRs watched', `${ppw?.prs?.length || 0} pipelines · checked ${time(prw?.lastCheck)}`)
       ].join('')
-      const side = (cls, role, label, t) => `<div class="tok-side ${cls}"><span class="role ${role}">${label}</span><div class="tok-big">${tok(t.fresh)} <small>new tokens</small></div><div class="tok-sub">${t.sessions} sessions · ${tok(t.weighted)} cost-weighted · ${tok(t.cacheRead)} cache reads</div></div>`
-      $('live-groups').innerHTML = side('flow', 'r-brain', 'One Brain flow', u.flow) + side('', 'r-me', 'Manual sessions', u.manual)
+      const side = (cls, role, label, t) => `<div class="tok-side ${cls}"><span class="role ${role}">${label}</span><div class="tok-big">${tok(t?.fresh)} <small>new tokens</small></div><div class="tok-sub">${t?.sessions || 0} sessions · ${tok(t?.weighted)} cost-weighted · ${tok(t?.cacheRead)} cache reads</div></div>`
+      $('live-groups').innerHTML = side('flow', 'r-brain', 'Agent Hub', u.flow) + side('', 'r-me', 'Manual sessions', u.manual)
       const roles = Object.entries(u.roles || {})
       const max = Math.max(1, ...roles.map(([, t]) => t.fresh))
-      const COLOR = { Builders: 'build', Brain: 'brain', Learner: 'learn', 'Preview QA': 'qa', Readers: 'read', Verifier: 'verify', Checker: 'check', Reviewer: 'check', 'PR watcher': 'watch', 'Pipeline watcher': 'watch' }
-      $('live-roles').innerHTML = roles.map(([r, t]) => `<div class="tok-row"><span class="role r-${COLOR[r] || 'code'}">${esc(r)} · ${t.sessions}</span><div class="tok-bar"><div style="width:${Math.max(2, 100 * t.fresh / max)}%;background:var(--c-${COLOR[r] || 'code'})"></div></div><b>${tok(t.fresh)}</b></div>`).join('') || '<p class="tok-note">No flow sessions yet.</p>'
+      const COLOR = { 'Task chats': 'build', Builders: 'build', Brain: 'brain', Learner: 'learn', 'Preview QA': 'qa', Readers: 'read', Checker: 'check', Reviewer: 'check', 'PR watcher': 'watch', 'Pipeline watcher': 'watch' }
+      $('live-roles').innerHTML = roles.map(([r, t]) => `<div class="tok-row"><span class="role r-${COLOR[r] || 'code'}">${esc(r)} · ${t.sessions}</span><div class="tok-bar"><div style="width:${Math.max(2, 100 * t.fresh / max)}%;background:var(--c-${COLOR[r] || 'code'})"></div></div><b>${tok(t.fresh)}</b></div>`).join('') || '<p class="tok-note">No Agent Hub sessions yet.</p>'
       const days = (u.byDay || []).slice(-10)
       const dmax = Math.max(1, ...days.map(x => Math.max(x.flow, x.manual)))
-      $('live-days').innerHTML = days.map(x => `<div class="day"><div class="pair"><i style="height:${Math.max(2, 100 * x.flow / dmax)}%;background:var(--c-brain)" title="flow ${tok(x.flow)}"></i><i style="height:${Math.max(2, 100 * x.manual / dmax)}%;background:var(--muted)" title="manual ${tok(x.manual)}"></i></div><span>${esc(x.day.slice(8))}/${esc(x.day.slice(5, 7))}</span></div>`).join('') || '<p class="tok-note">No days yet.</p>'
-      const shown = tasks.filter(t => !['superseded', 'dropped'].includes(t.status)).slice(-6).reverse()
-      $('live-tasks').innerHTML = shown.map(t => `<div><span class="st st-${esc(t.status)}">${esc(TASK[t.status] || t.status)}</span>${esc(t.title)}</div>`).join('') || '<div class="tok-note">No builder tasks open today.</div>'
+      $('live-days').innerHTML = days.map(x => `<div class="day"><div class="pair"><i style="height:${Math.max(2, 100 * x.flow / dmax)}%;background:var(--c-brain)" title="Agent Hub ${tok(x.flow)}"></i><i style="height:${Math.max(2, 100 * x.manual / dmax)}%;background:var(--muted)" title="manual ${tok(x.manual)}"></i></div><span>${esc(x.day.slice(8))}/${esc(x.day.slice(5, 7))}</span></div>`).join('') || '<p class="tok-note">No days yet.</p>'
+      const shown = all.filter(t => t.status !== 'closed').slice(0, 7)
+      $('live-tasks').innerHTML = shown.map(t => `<div><span class="st st-${esc(t.status)}">${esc(t.working ? (t.phaseLabel || 'working') : (TASK[t.status] || t.status))}</span><span>${esc(t.title)}${t.costUsd ? ` <span class="tok-sub">· ${usd(t.costUsd)}</span>` : ''}</span></div>`).join('') || '<div class="tok-note">No task chats open.</div>'
       $('live-stamp').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · token figures cover ${new Date(u.from).toLocaleDateString([], { day: 'numeric', month: 'short' })} to today · new tokens = input + cache writes + output`
       $('live-note').hidden = true
       $('live-body').hidden = false
     }
     async function load () {
       try {
-        const [me, u] = await Promise.all([get('/api/me'), get('/api/usage/report?days=14')])
-        render(me, u)
+        const [me, u, ts, rep] = await Promise.all([get('/api/me'), get('/api/usage/report?days=14'), get('/api/tasks'), get('/api/tasks/report')])
+        render(me, u, ts, rep)
       } catch (e) {
         $('live-note').hidden = false
         $('live-note').innerHTML = e.signin ? 'Sign in to <a href="/">Agent Hub</a> in this browser, then reload this page.' : `Could not read Agent Hub: ${esc(e.message)}`
@@ -883,22 +950,6 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
   })()
   </script>
 
-  <section id="ui">
-    <div class="wrap">
-      <div class="head">
-        <div class="eyebrow">Screens</div>
-        <h2>Where I see it</h2>
-        <p class="lede">An installable web app on my phone and laptop, with push notifications. Everything an agent waits on shows up in one place: Needs you.</p>
-      </div>
-      <div class="screens">
-        <div class="screen"><div class="top">Today</div><ul><li>The plan and why</li><li>Now · Next · Waiting on</li><li>Ready to merge</li><li>Preview checks</li><li>Running builders, with Stop</li></ul></div>
-        <div class="screen"><div class="top">Needs you <span class="pill">badge</span></div><ul><li>Drafts to Send, Edit or Discard</li><li>Tasks waiting for Go</li><li>Builders asking a question</li><li>Standup to Post</li><li>PPL sign-in, worktree clean-up</li></ul></div>
-        <div class="screen"><div class="top">Team</div><ul><li>Every reader, with status</li><li>Logins: each sign-in and its fix</li><li>The Brain's decisions today</li><li>Lessons, with source and count</li><li>Token use, measured live</li></ul></div>
-        <div class="screen"><div class="top">Chats</div><ul><li>Any Claude Code session from my phone</li><li>Allow / deny cards for risky tools</li><li>Quick actions: my tickets, my PRs</li><li>Each chat in its own worktree</li></ul></div>
-      </div>
-    </div>
-  </section>
-
   <section id="speed">
     <div class="wrap">
       <div class="head">
@@ -908,19 +959,50 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
       <div class="split">
         <div class="list">
           <div><b>Shared node_modules</b><span class="delta">~10 min → instant</span><p>Builders don't run <code>npm ci</code>. Each worktree links to one install per lock file, prepared in the background. My own checkout is never touched.</p></div>
-          <div><b>Builders stay on task</b><span class="delta">−4 to 6 min</span><p>No digging through pipelines, Dockerfiles or other PRs unless that is the task. Build and full lint run once, at the end.</p></div>
-          <div><b>Long turns, local commits</b><span class="delta">no stalls</span><p>Builders get 120 minutes per turn, and local commits don't wait on my phone. Pushing still waits for me.</p></div>
-          <div><b>Survives restarts and limits</b><span class="delta">self-healing</span><p>A task cut off by a restart starts again once. A task that hits a usage limit pauses and retries in 20 minutes while <code>cswap</code> switches accounts.</p></div>
-          <div><b>Knows when it was asleep</b><span class="delta">no stale reads</span><p>A jump in the timer means the laptop slept. The day re-checks after the network is back.</p></div>
+          <div><b>A dev server per worktree</b><span class="delta">tests the right code</span><p>QA starts this worktree's own Vite on its own port, so it tests the builder's change and not my main checkout on localhost:5173.</p></div>
+          <div><b>Tools load when needed</b><span class="delta">30.9 s → 2.4 s to start</span><p>A session starts without its MCP servers. A database starts on its first <code>db_query</code> (about 4 s, then half a second a query) and is shared by every session; Playwright joins when the QA agent starts.</p></div>
+          <div><b>Long chats start fresh</b><span class="delta">no $2–15 reload</span><p>A task chat past 150k tokens that was quiet for an hour goes on in a new session from Agent Hub's summary of the task, instead of re-reading the whole conversation with every message.</p></div>
+          <div><b>Smaller sessions</b><span class="delta">fewer tokens</span><p>Sub-agents run on Sonnet, QA runs once at the end instead of after every fix, and a question goes to the answer agent instead of a builder.</p></div>
+          <div><b>Survives restarts and limits</b><span class="delta">self-healing</span><p>A task cut off by a restart is queued again. A task that hits a usage limit waits while <code>cswap</code> switches accounts, then carries on. A worktree removed by clean-up comes back on its branch when its chat is used again.</p></div>
+          <div><b>Knows what I did by hand</b><span class="delta">no double commits</span><p>When I commit a task's files myself, Agent Hub notices on its next start and shows the commit on the card.</p></div>
+          <div><b>Never posts twice</b><span class="delta">safe retries</span><p>A Bitbucket write is retried only when the connection never opened, so a timeout can't post the same reply twice.</p></div>
+          <div><b>Honest alerts</b><span class="delta">no false alarms</span><p>A network drop while checking the Bitbucket login is reported as a network drop, not as a missing login.</p></div>
         </div>
         <div class="stack">
           <div>Server</div><div>Node.js, Express, server-sent events</div>
           <div>Agents</div><div>Claude Agent SDK sessions, in-process MCP tools with zod schemas, PreToolUse hooks</div>
           <div>App</div><div>Vue 3 and Quasar, installable PWA, web push</div>
-          <div>Storage</div><div>JSON files: chats, day notebooks, lessons, audit log</div>
+          <div>Storage</div><div>JSON files: chats, tasks, day notebooks, lessons, audit log</div>
+          <div>Tests</div><div><code>node --test</code>: 65 tests: the task flow, the commit gate and messages, Complete, the posting filter, the plan, lessons, Bitbucket retries, the answer agent, OK to merge, fresh sessions, bring to local, db_query</div>
           <div>Startup</div><div>Windows scheduled task on sign-in, unlock and wake</div>
-          <div>Connects to</div><div>Bitbucket API, Atlassian MCP, Google Chat and Calendar, PPL, Postgres MCP, Claude in Chrome, Playwright</div>
+          <div>Connects to</div><div>Bitbucket API, Jira API, Google Chat and Calendar, PPL, Postgres MCP (through db_query), Claude in Chrome, Playwright</div>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="changed">
+    <div class="wrap">
+      <div class="head">
+        <div class="eyebrow">What changed</div>
+        <h2>From one Brain doing everything to a Brain that plans</h2>
+        <p class="lede">In the first version the Brain ran all day and every builder went through it. In the 7 days to 4 Dec, 3 of the 22 tasks it proposed finished, and the Brain took 62% of the estimated spend. So the work moved into task chats, and the Brain kept the plan.</p>
+      </div>
+      <div class="tbl">
+        <table>
+          <thead><tr><th></th><th>Before (One Brain)</th><th>Now</th></tr></thead>
+          <tbody>
+            <tr><td class="what-row">Who starts work</td><td class="was">The Brain proposed, I tapped Go</td><td class="now">The Brain plans and I tap Approve plan; review comments and ai-ready tickets start by themselves</td></tr>
+            <tr><td class="what-row">Facts</td><td class="was">AI readers, then an AI verifier</td><td class="now">Read by code from the APIs; no verifier</td></tr>
+            <tr><td class="what-row">Builders at once</td><td class="was">1</td><td class="now">2, with branch, browser and memory rules</td></tr>
+            <tr><td class="what-row">Where a task lives</td><td class="was">Builder sessions plus cards in Needs you</td><td class="now">One chat and one worktree per task, from first comment to merge</td></tr>
+            <tr><td class="what-row">Checks</td><td class="was">A separate checker after the builder committed</td><td class="now">code-review and the QA agent inside the task, enforced before commit</td></tr>
+            <tr><td class="what-row">Commits</td><td class="was">The builder committed locally; a push draft waited for me</td><td class="now">Nothing is committed until I tap Ship</td></tr>
+            <tr><td class="what-row">Brain session</td><td class="was">One long session all day</td><td class="now">A short, fresh session per update</td></tr>
+            <tr><td class="what-row">Learner</td><td class="was">After each comment</td><td class="now">Once a day, in one batch</td></tr>
+            <tr><td class="what-row">Preview QA</td><td class="was">On every green pipeline</td><td class="now">Off for now; QA runs on localhost before commit</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </section>
@@ -928,13 +1010,24 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
   <section id="next">
     <div class="wrap">
       <div class="head">
-        <div class="eyebrow">Just added</div>
-        <h2>Built this week</h2>
+        <div class="eyebrow">This week</div>
+        <h2>Just added, and what comes next</h2>
       </div>
-      <div class="next">
-        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Lessons in every review</h3><p>My ai-developer agent's self-review and <code>/code-review</code> now check the learner's lessons too, so PRs I open by hand get the same checks as builder work.</p></div>
-        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Only my tickets</h3><p>Agent Hub asks Jira who a ticket belongs to and looks for existing branches and commits before a builder is proposed. Someone else's ticket, or one I already fixed, is refused with the reason.</p></div>
-        <div class="card"><span class="eyebrow" style="margin:0">In progress</span><h3>Steadier logins</h3><p>The Team page checks every sign-in and shows the fix. Jira now writes with my own token. Next: a Bitbucket token with read scopes, and the new Atlassian connector on every Claude account.</p></div>
+      <div class="grid">
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Answer agent</h3><p>Questions from Google Chat get a read-only Sonnet agent first: an answer and a reply draft I send to the thread with one tap, or Start builder when it needs code.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>OK to merge closes the task</h3><p>When a reviewer says it can be merged, the PR's task completes without me telling it. A later comment about a problem opens the same chat again.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Long chats start fresh</h3><p>After an hour quiet and past 150k tokens, a task chat goes on in a new session from Agent Hub's summary, so a follow-up doesn't pay to re-read everything.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Bring changes to my checkout</h3><p>From the card's menu, by typing it in the chat, or with <code>scripts/to-local.mjs</code>: the task's branch and files land in my own checkout in seconds.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Tools load when needed</h3><p>Sessions start without MCP servers (30.9 s → 2.4 s). Databases start on their first query, Playwright when QA starts.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Fewer stuck tasks</h3><p>A removed worktree comes back when its chat is used, halted pipelines are resumed, and a network drop is no longer reported as a missing Bitbucket login.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>The Brain plans the day again</h3><p>Plan items with triage notes become task chats when I tap Approve plan. The Brain hears only what can change the plan.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Ship, Tell the team, Complete</h3><p>One tap for everything still waiting, a Google Chat post for a new PR, and a way to close a task as it stands.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Commit messages the hook accepts</h3><p>Checked and corrected before the commit: the type first, <code>tenant=</code> moved to the PR title, <code>#time 1h 30m</code>.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Lessons matched to the change</h3><p>A review reads only the lessons for the folders it touches, and my own reviews in the terminal use the same list.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Next</span><h3>QA for backend changes</h3><p>Start a worktree's own API server too, so QA can test backend changes the way it tests frontend ones.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Ready to merge, and Jira</h3><p>The card says when a PR can be merged, and suggests the Jira move (Preview Testing, then Develop Testing after the merge) for one tap.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Phone access</h3><p>Agent Hub over HTTPS on my private Tailscale network, so the phone reaches it anywhere. Nothing is open to the internet.</p></div>
+        <div class="card"><span class="eyebrow" style="margin:0">Done</span><h3>Office check-ins with location</h3><p>Office days send the laptop's location to PPL, checked against the office first. No fix, or the wrong office: nothing is posted until I choose.</p></div>
       </div>
     </div>
   </section>
@@ -991,5 +1084,4 @@ footer { padding-block: 32px 48px; color: var(--muted); font-size: 13px; }
 })()
 </script>
 
-</body>
-</html>
+</body></html>
