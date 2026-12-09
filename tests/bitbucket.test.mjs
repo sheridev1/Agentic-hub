@@ -41,3 +41,15 @@ test('a POST that never connects three times gives up with the reason', async ()
 test('credentials only ever go to api.bitbucket.org', async () => {
   await assert.rejects(request('Bearer x', 'https://evil.example/2.0/user'), /Refusing to send Bitbucket credentials/)
 })
+
+// Git Credential Manager failing to reach Bitbucket is a network drop (no alert on the first one), not a missing login
+test('a network drop in Git Credential Manager is not reported as a missing login', async () => {
+  const { gcmFailure } = await server('bitbucket.js')
+  const drop = gcmFailure('fatal: An error occurred while sending the request.\n', 128)
+  assert.equal(drop.network, true)
+  assert.match(drop.message, /network drop, not a missing login/)
+  assert.doesNotMatch(drop.message, /No Bitbucket login found/)
+  const none = gcmFailure('', 1)
+  assert.equal(none.network, undefined)
+  assert.match(none.message, /^No Bitbucket login found\..*\(git exited with 1\)$/)
+})

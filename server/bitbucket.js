@@ -53,10 +53,21 @@ function fillOnce () {
       clearTimeout(timer)
       const pass = out.match(/^password=(.+)$/m)?.[1]
       if (pass) resolve(`Bearer ${pass}`)
-      else reject(new Error(`${NO_AUTH} (${(err || `git exited with ${code}`).trim().split('\n')[0]})`))
+      else reject(gcmFailure(err, code))
     })
     child.stdin.end('protocol=https\nhost=bitbucket.org\n\n')
   })
+}
+
+// Git Credential Manager checks the stored login with Bitbucket before it answers, so a network drop there ("fatal: An
+// error occurred while sending the request") is not a missing login: it is marked network, and a watcher alerts only
+// if the next check fails too (exported for tests)
+export function gcmFailure (stderr, code) {
+  const why = String(stderr || `git exited with ${code}`).trim().split('\n')[0]
+  const net = /error occurred while sending the request|timed? ?out|could not resolve|unable to connect|no such host|network|connection (was )?(reset|refused|closed|aborted)/i.test(String(stderr || ''))
+  return net
+    ? Object.assign(new Error(`Could not reach Bitbucket to check the Git login (a network drop, not a missing login): ${why}`), { network: true })
+    : new Error(`${NO_AUTH} (${why})`)
 }
 
 async function request (auth, url, { method = 'GET', body } = {}) {
@@ -103,8 +114,9 @@ async function api (chain, url, opts) {
     }
   }
   // the last login is the Git one; say why each failed, so an API token's missing scope doesn't hide an expired Git login
+  // (a network drop is said alone: the token's scope is beside the point then)
   const last = errs.at(-1)
-  throw Object.assign(new Error(errs.length > 1 ? `${last.message} · .env API token: ${errs[0].message}` : last.message), { status: last.status, network: last.network })
+  throw Object.assign(new Error(errs.length > 1 && !last.network ? `${last.message} · .env API token: ${errs[0].message}` : last.message), { status: last.status, network: last.network })
 }
 
 export async function slugOf (repo) {
@@ -115,6 +127,7 @@ export async function slugOf (repo) {
 }
 
 const enc = s => encodeURIComponent(s) // pipeline and step uuids look like {…}
+let me = null // the signed-in user (uuid, display_name), once known
 
 export async function connect (repo) {
   const chain = logins()
@@ -130,7 +143,9 @@ export async function connect (repo) {
     }
     return out
   }
-  const user = await get('/user')
+  // who the user is, looked up once: the .env token may lack read:user (a refused call, then Git Credential Manager), and
+  // every watcher check connects again
+  const user = me || (me = await get('/user'))
   const repoBase = `/repositories/${slug}`
   const base = `${repoBase}/pullrequests`
   return {
