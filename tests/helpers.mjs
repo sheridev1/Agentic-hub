@@ -13,7 +13,7 @@ export function setup ({ chats, tasks, config: over = {} } = {}) {
   const data = path.join(dir, 'data')
   fs.mkdirSync(path.join(data, 'brain'), { recursive: true })
   const config = JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8'))
-  config.tasks = { ...config.tasks, slots: 0, ...over.tasks } // nothing launches a real builder in a test
+  config.tasks = { ...config.tasks, slots: 0, askSlots: 0, ...over.tasks } // nothing launches a real builder or answer agent in a test
   config.prWatch = { ...config.prWatch, enabled: false }
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ ...config, ...over, tasks: config.tasks }))
   if (chats) fs.writeFileSync(path.join(data, 'chats.json'), JSON.stringify(chats))

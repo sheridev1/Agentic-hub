@@ -115,6 +115,21 @@ export async function sendToSpace (space, text) {
   return `Posted to ${space} in Google Chat`
 }
 
+// Reply to a message as the signed-in user: in its thread in a space, straight into a DM (a thread there reads oddly)
+export async function replyTo (space, thread, text) {
+  const inThread = !!thread
+  await google(`https://chat.googleapis.com/v1/${space}/messages${inThread ? '?messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD' : ''}`, inThread ? { text, thread: { name: thread } } : { text })
+  return 'Sent in Google Chat'
+}
+
+// The messages around one: its thread in a space, or the last messages of a DM; oldest first, one line each
+export async function threadText (space, thread, limit = 30) {
+  const q = new URLSearchParams({ pageSize: String(limit), orderBy: 'createTime desc' })
+  const list = filter => google(`https://chat.googleapis.com/v1/${space}/messages?${new URLSearchParams({ ...Object.fromEntries(q), ...(filter ? { filter } : {}) })}`)
+  const res = thread ? await list(`thread.name = ${thread}`).catch(() => list('')) : await list('')
+  return (res.messages || []).reverse().map(m => `${m.sender?.displayName || m.sender?.name || 'someone'} · ${String(m.createTime || '').slice(0, 16).replace('T', ' ')}: ${(m.text || m.formattedText || '(no text)').trim()}`).join('\n')
+}
+
 function serve () {
   const server = new McpServer({ name: 'gchat', version: '1.0.0' })
   const run = fn => async args => {

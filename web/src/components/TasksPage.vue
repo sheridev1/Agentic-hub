@@ -13,8 +13,18 @@
       <div class="ah-card q-pa-md text-body2 q-mb-lg column q-gutter-y-xs">
         <div><b>Builders:</b> {{ running.length }} of {{ s.slots }} working<span class="text-muted"> · {{ s.freeGb }} GB memory free (a second builder needs {{ s.minFreeGb }} GB)</span></div>
         <div><b>Browser:</b> <template v-if="s.browser.chatId"><a :href="`#/chat/${s.browser.chatId}`">{{ s.browser.title }}</a> is testing<span v-if="s.browser.waiting.length" class="text-muted">; waiting: {{ s.browser.waiting.join(', ') }}</span></template><span v-else class="text-muted">free</span></div>
+        <div><b>Answer agent:</b> <span :class="asking.length ? '' : 'text-muted'">{{ asking.length ? 'answering a question' : 'free' }}</span></div>
         <div v-if="!s.jira" class="text-warning">Tickets: add JIRA_API_TOKEN to .env so Agent Hub can see tickets assigned to you.</div>
         <div v-else-if="s.ticketsError" class="text-negative">Jira: {{ s.ticketsError }}</div>
+      </div>
+
+      <!-- a question for the answer agent; ones people ask in Google Chat come by themselves while the Brain is on -->
+      <div class="ah-card q-pa-md q-mb-lg column q-gutter-y-sm">
+        <div class="text-body2"><b>Ask a question</b> <span class="text-muted">· the answer agent checks the code on develop, the databases and Jira, read-only, before any builder. Questions people ask you in Google Chat come here by themselves while the Brain is on.</span></div>
+        <div class="row no-wrap items-end q-gutter-x-sm">
+          <q-input v-model="question" class="col" type="textarea" autogrow outlined dense placeholder="Why does vehicle 1234 show no trips today?" :input-style="{ maxHeight: '30vh' }" @keydown.ctrl.enter="askNow" />
+          <q-btn unelevated rounded no-caps color="primary" icon="help" label="Ask" :loading="busy === 'ask'" :disable="!question.trim()" @click="askNow" />
+        </div>
       </div>
 
       <!-- the day in numbers, to tune the flow from evidence -->
@@ -91,7 +101,14 @@ const $q = useQuasar()
 const busy = ref('')
 const s = computed(() => state.tasks)
 const tasks = computed(() => s.value?.tasks || [])
-const running = computed(() => tasks.value.filter(t => t.status === 'running'))
+const running = computed(() => tasks.value.filter(t => t.status === 'running' && t.kind !== 'ask'))
+const asking = computed(() => tasks.value.filter(t => t.status === 'running' && t.kind === 'ask'))
+const question = ref('')
+const askNow = () => question.value.trim() && run('ask', async () => {
+  await api('/api/tasks/ask', { method: 'POST', body: { text: question.value.trim() } })
+  question.value = ''
+  $q.notify({ type: 'positive', message: 'The answer agent is on it. Its answer comes up under Waiting for you.' })
+})
 const groups = computed(() => [
   { key: 'you', label: 'Waiting for you', items: tasks.value.filter(t => ['ready', 'question', 'blocked', 'failed'].includes(t.status) && !t.working) },
   { key: 'new', label: 'New tickets for you', items: tasks.value.filter(t => t.status === 'offered') },
@@ -108,6 +125,7 @@ const line = t => {
   if (t.status === 'question' && t.result?.question) return t.result.question
   if (t.error) return t.error
   if (t.result?.summary) return t.result.summary
+  if (t.result?.answer) return `${t.result.needsBuilder ? 'Needs a builder. ' : ''}${t.result.answer}`
   return t.log?.at(-1)?.text || ''
 }
 const fail = e => $q.notify({ type: 'negative', message: e.message })

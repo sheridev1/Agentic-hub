@@ -28,6 +28,17 @@ export async function createWorktreeOnBranch (repo, chatId, branch) {
   return dir
 }
 
+// One shared read-only checkout of the base branch, for the answer agent (tasks.js asks): made once, then moved to the
+// base branch's latest commit before each question. Detached, so it holds no branch; nothing is ever written in it.
+export async function readerWorktree (repo) {
+  const dir = path.join(config.worktreesDir, `${repo.name}-develop-reader`)
+  const base = `${repo.remote}/${repo.baseBranch}`
+  await git(repo.path, 'fetch', repo.remote, repo.baseBranch).catch(e => console.warn(`fetch ${base} failed, using local ref:`, e.message))
+  if (!fs.existsSync(path.join(dir, '.git'))) await git(repo.path, 'worktree', 'add', '--detach', dir, base)
+  else await git(dir, 'checkout', '--detach', '--force', base)
+  return { dir, sha: (await git(dir, 'rev-parse', '--short', 'HEAD')).trim() }
+}
+
 // Never forces: a branch that moved on the remote is reported, not overwritten.
 export async function pushBranch (cwd, remote, branch) {
   return (await exec('git', ['push', remote, `HEAD:refs/heads/${branch}`], { cwd, env, windowsHide: true, timeout: 120e3 })).stderr.trim()

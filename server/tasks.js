@@ -1,6 +1,7 @@
 // The task flow: one chat and one worktree per task, up to `slots` builders at once.
 //   - New review comments on the user's open PRs start a task by themselves (the PR watcher's review_comments).
 //   - Tickets newly assigned to the user wait for Start, except ones labelled ai-ready, which start by themselves.
+//   - A question someone asks the user in Google Chat goes to the answer agent first (see "asks"), not a builder.
 // The builder checks each point, fixes the real ones, runs code-review and the qa agent, and stops before committing.
 // Commit & push, Post reply and Open PR are done here, in code, only when the user taps them or types them in that
 // task's chat. Nothing else leaves this machine.
@@ -39,6 +40,11 @@ const cfg = {
   subagentModel: 'sonnet', // the qa agent and code-review's reviewers
   // the MCP servers a task session gets (the user's and the repo's); claude.ai connectors are left out
   mcp: ['staging', 'postgres', 'postgres_fams_prod', 'postgres_tadweer', 'postgres_iwmp', 'postgres_iwmp_prod', 'playwright'],
+  // the answer agent: a question from Google Chat answered read-only on develop before any builder (see "asks")
+  askModel: 'claude-sonnet-5-5',
+  askMaxTurns: 40, // steps per turn; it hands back "needs a builder" when that is not enough
+  askSlots: 1, // questions answered at once, beside the builders' slots
+  askMcp: ['staging', 'postgres', 'postgres_fams_prod'], // databases it may read (one SELECT at a time)
   ...config.tasks
 }
 const repo = config.repos.find(r => r.name === (cfg.repo || config.prWatch.repo)) || config.repos[0]
@@ -317,7 +323,7 @@ Your report covers every point in this task not yet committed or replied to, the
   if (!first && t.followUp) return `${t.followUp}${sync}`
   const brief = t.brief ? `
 
-The Brain's triage note (from today's plan, which the user approved):
+${t.briefFrom === 'ask' ? 'What the answer agent already found (read-only, on develop, from a question in Google Chat). Build on it; check what it did not check, but do not redo the rest:' : "The Brain's triage note (from today's plan, which the user approved):"}
 ${t.brief}` : ''
   if (first && t.kind === 'pr-work') {
     return `Work on the user's open PR #${t.pr} "${t.title}". This worktree is a copy of its source branch ${t.branch}; Agent Hub pushes to that branch when the user says so.${sync}${brief}
@@ -330,7 +336,7 @@ Do what the note asks, then the code-review skill and the qa agent as in your in
     ? `This worktree is on the ticket's existing branch ${t.branch}, which already has work: read git log ${repo.remote}/${repo.baseBranch}..HEAD first and build on it.`
     : `This worktree is a new branch from ${repo.remote}/${repo.baseBranch}. Agent Hub pushes it as ${t.branch} when the user says so.`
   const head = `Ticket ${t.ticket} "${tk.summary || t.ticketTitle}" (${config.jira.site}/browse/${t.ticket}) · ${tk.type || 'issue'} · priority ${tk.priority || '-'}${tk.labels?.length ? ` · labels ${tk.labels.join(', ')}` : ''}.
-It is assigned to the user; ${t.fromPlan ? "it is in today's plan, which the user approved" : t.auto ? 'it is labelled ai-ready, so it started by itself' : 'the user tapped Start'}.
+${t.fromAsk ? 'The user started it from a question someone asked them in Google Chat.' : `It is assigned to the user; ${t.fromPlan ? "it is in today's plan, which the user approved" : t.auto ? 'it is labelled ai-ready, so it started by itself' : 'the user tapped Start'}.`}
 ${where}${brief}`
   if (t.mode === 'investigate') {
     return `${head}
@@ -359,10 +365,23 @@ const queueOrder = () => st.tasks.filter(t => t.status === 'queued').sort((a, b)
 function pump () {
   clearTimeout(pumpTimer)
   if (!cfg.enabled) return
-  const running = st.tasks.filter(t => t.status === 'running')
+  const running = st.tasks.filter(t => t.status === 'running' && t.kind !== 'ask')
+  let asking = st.tasks.filter(t => t.status === 'running' && t.kind === 'ask').length
   const queued = queueOrder()
   let later = false
   for (const t of queued) {
+    if (t.kind === 'ask') {
+      // the answer agent runs beside the builders, not in their slots: a lean, read-only session
+      const wait = asking >= cfg.askSlots ? 'Waiting: the answer agent is on another question' : t.notBefore > Date.now() ? t.note || 'Waiting to try again' : ''
+      if (wait) {
+        if (t.note !== wait) { t.note = wait; changed() }
+        later = true
+        continue
+      }
+      asking++
+      launchAsk(t)
+      continue
+    }
     let wait = ''
     if (running.length >= cfg.slots) wait = `Waiting for a free builder (${running.length} of ${cfg.slots} working)`
     else if (t.notBefore > Date.now()) wait = t.note || 'Waiting to try again'
@@ -436,6 +455,7 @@ const SAY = { ready: 'ready for you', question: 'has a question', blocked: 'is b
 agent.hooks.on('turn_end', ({ chatId, ok, text: last, stopped }) => {
   const t = taskOfChat(chatId)
   if (!t) return
+  if (t.kind === 'ask') return askTurnEnd(t, { chatId, ok, last, stopped })
   if (t.reported) {
     // a report this turn: queue runs and the user's own follow-ups alike
     t.reported = false
@@ -886,6 +906,7 @@ export async function jiraMove (id, transitionId) {
 }
 export async function removeWorktree (id) {
   const t = must(id)
+  if (t.kind === 'ask') throw http(409, 'A question is answered in the shared read-only checkout of develop, which stays')
   if (busyChat(t)) throw http(409, 'The builder is still working')
   if (!t.worktree || !fs.existsSync(t.worktree)) throw http(409, 'The worktree is already gone')
   const left = await git.leftovers(t.worktree, repo)
@@ -935,7 +956,7 @@ export function start (id, { mode } = {}) {
     log(t, 'You tapped Start fixing')
   } else if (['failed', 'question', 'blocked'].includes(t.status)) {
     if (busyChat(t)) throw http(409, 'The builder is still working')
-    Object.assign(t, { status: 'queued', queuedAt: Date.now(), notBefore: 0, followUp: t.chatId && agent.getChat(t.chatId)?.started ? 'Try again: carry on with the task from where it stopped, then call report_result.' : '' })
+    Object.assign(t, { status: 'queued', queuedAt: Date.now(), notBefore: 0, followUp: t.chatId && agent.getChat(t.chatId)?.started ? `Try again: carry on with the task from where it stopped, then call ${t.kind === 'ask' ? 'answer' : 'report_result'}.` : '' })
     log(t, 'You asked to try again')
   } else throw http(409, `This task is ${t.status}`)
   changed()
@@ -982,7 +1003,8 @@ export function complete (id) {
   const left = [
     r.files?.length && !r.committed && `${r.files.length} file${r.files.length === 1 ? '' : 's'} not committed`,
     (r.replies || []).some(x => !x.postedAt) && `${r.replies.filter(x => !x.postedAt).length} reply draft(s) not posted`,
-    t.kind === 'ticket' && t.mode !== 'investigate' && !t.pr && t.commits?.length && 'no PR opened'
+    t.kind === 'ticket' && t.mode !== 'investigate' && !t.pr && t.commits?.length && 'no PR opened',
+    t.kind === 'ask' && t.ask?.space && r.reply && !t.ask.replySentAt && 'the reply not sent'
   ].filter(Boolean)
   Object.assign(t, { status: 'done', doneAt: Date.now(), completedByUser: true })
   const line = `You marked it complete${left.length ? ` (left as it was: ${left.join(', ')})` : ''}`
@@ -1048,6 +1070,251 @@ function watchLong () {
   }
 }
 
+// ---------- asks: a question from Google Chat, answered before any builder ----------
+//
+// Someone asks the user in Google Chat to check something. The Brain hands it here (answer_question), or the user
+// types a question on the Tasks page. A small agent answers it: Sonnet, read-only, in a shared checkout of develop,
+// with the databases and Jira to read and a step cap. It hands in the answer, a reply in the user's voice (sent only
+// when the user taps Send), and whether a builder is needed. Start builder makes a ticket task whose brief is what it
+// found, so the builder doesn't start over.
+
+const ASK_READ = ['Read', 'Grep', 'Glob', ...['log', 'show', 'blame'].map(c => `Bash(git ${c}:*)`), 'Bash(ls:*)', 'Bash(pwd)']
+const ASK_NOTE = () => `You answer one question someone asked the user, a developer on the web-app team, for Agent Hub. You work for the user, not for the person who asked: the user reads your answer on their phone and decides whether your reply is sent.
+
+How:
+- This folder is a read-only checkout of develop. Read the code here: Grep inside the folder you need, not the whole repo. The repo's CLAUDE.md explains its layout.
+- Data: read the databases with their query tools, one SELECT at a time with a small LIMIT. ${cfg.askMcp.map(n => n === 'staging' ? 'staging is the staging database' : n === 'postgres' ? 'postgres is the local dev database' : /prod/.test(n) ? `${n} is production (read only)` : n).join('; ')}. Say which database each fact comes from.
+- Jira: jira_issue and jira_search, read-only.
+- The Google Chat thread: chat_thread, when the message refers to something said before it.
+- You cannot change code, run the app or tests, write files or message anyone.
+- Stay small: you have ${cfg.askMaxTurns} steps. Stop as soon as you can answer.
+- Finish by calling answer, once. needsBuilder is true when the real answer needs a code change, needs the problem reproduced in the running app, or you are not confident. Then give builderWhy, builderMode and a brief for the builder: what you found and where (file:line, query results), and what is still unchecked, so it doesn't redo your work.
+- The reply is in the user's voice: short, plain, specific and polite, with no mention of AI or an agent, and no file paths unless the person is a developer who would want them. Never promise a fix or a date; the user decides that. When a builder is needed, the reply can say the user is looking into it.
+- Facts only. Say what you checked and what you did not.`
+
+const ANSWER = {
+  answer: z.string().describe('for the user: what you found, with evidence (file:line on develop, query results with the database, ticket links). A few short lines.'),
+  confidence: z.enum(['high', 'medium', 'low']).describe('high: checked at the source; medium: likely, with one thing unchecked; low: a guess'),
+  reply: z.string().optional().describe('the reply to the person who asked, in the user\'s voice; leave it out when there is nothing to tell them yet'),
+  needsBuilder: z.boolean().describe('true when the answer needs a code change, needs the problem reproduced in the running app, or you are not confident'),
+  builderWhy: z.string().optional().describe('why a builder is needed, in one line'),
+  builderMode: z.enum(['build', 'investigate']).optional().describe('build: a code change is needed and you know where; investigate: the cause still has to be found'),
+  ticket: z.string().optional().describe('the Jira ticket this is about, if there is one (FM-1234)'),
+  brief: z.string().optional().describe('for the builder: what you found and where, what to change or check next')
+}
+
+// the answer agent's answer tool (exported for tests)
+export async function onAnswer (chat, a) {
+  const t = taskOfChat(chat.id)
+  if (!t || t.kind !== 'ask') return failed('This chat has no question any more; nothing was recorded.')
+  if (a.needsBuilder && !a.builderWhy?.trim()) return failed('Say in builderWhy why a builder is needed, then call answer again.')
+  const ticket = String(a.ticket || '').toUpperCase().match(TICKET_RE)?.[1] || ''
+  t.result = { ...a, ticket, at: Date.now() }
+  t.reported = true
+  t.reportedAt = Date.now()
+  changed()
+  return text('Answered. The user reads it and decides about the reply; you can stop now.')
+}
+
+agent.registerKind('ask', {
+  note: ASK_NOTE, quiet: true, readOnly: true, noPosting: true, maxTurnMinutes: 20,
+  postingWhy: 'Blocked: nothing leaves this machine from the answer agent. Put the reply in answer; the user sends it.',
+  options: chat => ({
+    // lean: only the tools it uses, no skill list, the repo's CLAUDE.md, and just the databases in askMcp
+    tools: ['Read', 'Grep', 'Glob', 'Bash'], skills: [], settingSources: ['project'],
+    mcpAllow: cfg.askMcp,
+    onlyAllowedTools: true,
+    allowedTools: ['mcp__tasks', ...cfg.askMcp.map(n => `mcp__${n}`), ...ASK_READ],
+    maxTurns: cfg.askMaxTurns,
+    mcpServers: {
+      tasks: createSdkMcpServer({
+        name: 'tasks',
+        version: '1.0.0',
+        tools: [
+          tool('answer', 'Hand in your answer: what you found for the user, the reply for the person who asked, and whether a builder is needed.', ANSWER, a => onAnswer(chat, a)),
+          tool('chat_thread', 'Read the Google Chat thread the question was asked in (the last messages of a DM), oldest first. Read-only.', {}, async () => {
+            const t = taskOfChat(chat.id)
+            if (!t?.ask?.space) return failed('This question did not come from Google Chat')
+            try {
+              const g = await import('../mcp/gchat.js')
+              return text(await g.threadText(t.ask.space, t.ask.dm ? '' : t.ask.thread) || 'No messages.')
+            } catch (e) { return failed(e.message) }
+          }),
+          ...jiraTools()
+        ]
+      })
+    }
+  })
+})
+
+const clip = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
+
+// A new question. From Google Chat: { text, from, space, message, thread, dm, spaceName, url, at }; the same message
+// twice gives the task already made. From the user: just { text }.
+export function ask ({ text: said, question = '', from = '', space = '', message = '', thread = '', dm = false, spaceName = '', url = '', at = '' } = {}) {
+  const body = String(said || '').trim()
+  if (!body) throw http(400, 'There is no question')
+  if (message) {
+    const same = st.tasks.find(t => t.kind === 'ask' && t.ask?.message === message)
+    if (same) return view(same)
+  }
+  const who = from || (space ? 'Someone' : 'You')
+  const t = newTask({ kind: 'ask', status: 'queued', title: `${who === 'You' ? 'Your question' : who}: ${clip(body, 70)}`.slice(0, 90), ask: { text: body.slice(0, 4000), question, from: who, space, message, thread, dm, spaceName, url, at } })
+  log(t, space ? `Asked by ${who} in Google Chat` : 'You asked it here')
+  changed()
+  pump()
+  return view(t)
+}
+
+async function launchAsk (t) {
+  Object.assign(t, { status: 'running', startedAt: Date.now(), note: '', reported: false, reminded: false, round: (t.round || 0) + 1 })
+  t.firstStartedAt ||= Date.now()
+  changed()
+  try {
+    let chat = agent.getChat(t.chatId)
+    let sha = ''
+    if (!chat) {
+      const reader = await git.readerWorktree(repo)
+      sha = reader.sha
+      chat = await agent.createChat({ title: t.title, repo: repo.name, model: cfg.askModel, permissionMode: 'default', cwd: reader.dir, kind: 'ask', meta: { taskId: t.id } })
+      Object.assign(t, { chatId: chat.id, develop: sha })
+      log(t, `The answer agent started: read-only, on ${repo.baseBranch} at ${sha}`)
+    }
+    agent.send(chat.id, t.followUp || askPrompt(t, sha))
+    t.followUp = ''
+  } catch (e) {
+    Object.assign(t, { status: 'failed', error: e.message })
+    log(t, `Could not start: ${e.message}`)
+  }
+  changed()
+}
+
+function askPrompt (t, sha) {
+  const a = t.ask
+  const who = a.from === 'You' ? 'The user asks' : `${a.from} asked the user ${a.dm ? 'in a direct message on Google Chat' : `in ${a.spaceName || 'a space'} on Google Chat`}`
+  return `${who}${a.at ? ` (${new Date(a.at).toLocaleString('en-GB')})` : ''}${a.url ? ` · ${a.url}` : ''}:
+
+"""
+${a.text}
+"""
+${a.question ? `\nThe Brain's reading of it: ${a.question}\n` : ''}
+This folder is ${repo.remote}/${repo.baseBranch} at ${sha || 'its latest commit'}, read-only.${a.space ? ' If the message refers to something said earlier, read the thread with chat_thread first.' : ' The user asked this here themselves, so there is no one to reply to: leave reply out.'} Answer it, then call answer.`
+}
+
+function askTurnEnd (t, { chatId, ok, last, stopped }) {
+  const setAnswer = r => { t.result = { confidence: 'low', needsBuilder: false, ...r, at: Date.now() }; t.reportedAt = Date.now() }
+  if (t.reported) {
+    t.reported = false
+    Object.assign(t, { status: 'ready', finishedAt: Date.now(), error: '' })
+  } else if (t.status === 'running') {
+    if (stopped) {
+      Object.assign(t, { status: 'question', finishedAt: Date.now() })
+      log(t, 'Stopped')
+    } else if (!ok && /max.?turns/i.test(last || '')) {
+      // out of steps: what it has is not an answer, so the builder is the next step
+      setAnswer({ answer: `It ran out of its ${cfg.askMaxTurns} steps before it could answer.`, needsBuilder: true, builderWhy: 'The question needs more than a quick read-only check', builderMode: 'investigate' })
+      Object.assign(t, { status: 'ready', finishedAt: Date.now() })
+    } else if (!ok) {
+      Object.assign(t, { status: 'failed', error: (last || 'The answer agent stopped').slice(0, 500), finishedAt: Date.now() })
+      log(t, `Failed: ${t.error.slice(0, 200)}`)
+    } else if (!t.reminded) {
+      t.reminded = true
+      try { agent.send(chatId, 'You ended without calling answer. Call it now with your answer.') } catch {}
+      return changed()
+    } else {
+      setAnswer({ answer: (last || '').slice(0, 2000) || 'It ended without an answer.' })
+      Object.assign(t, { status: 'ready', finishedAt: Date.now() })
+    }
+  }
+  const r = t.result
+  if (t.status === 'ready' && r && t.toldAt !== r.at) {
+    t.toldAt = r.at
+    log(t, `Answered, ${r.confidence} confidence${r.needsBuilder ? ` · needs a builder: ${r.builderWhy}` : ''}`)
+    notify({ title: `Answer ready: ${t.ask.from === 'You' ? 'your question' : t.ask.from}`.slice(0, 60), body: r.needsBuilder ? `Needs a builder: ${r.builderWhy}` : r.answer, chatId })
+    agent.hooks.emit('task_event', { text: `The answer agent answered ${t.ask.from === 'You' ? "the user's own question" : `${t.ask.from}'s question`} "${clip(t.ask.text, 160)}": ${clip(r.answer, 300)}${r.needsBuilder ? ` It says a builder is needed: ${r.builderWhy}.` : ''} Its reply waits on the task card for the user's Send; do not draft another.`, low: true })
+  }
+  if (t.status !== 'running') t.phase = ''
+  changed()
+  pump()
+}
+
+// Send the reply to the person who asked, in Google Chat: only from the user's tap. text: the user's edit.
+export async function sendAskReply (id, { text: edited } = {}) {
+  const t = must(id)
+  if (t.kind !== 'ask') throw http(409, 'This task is not a question')
+  if (!t.ask.space) throw http(409, 'This question was not asked in Google Chat; copy the reply instead')
+  if (t.ask.replySentAt) throw http(409, `The reply was already sent to ${t.ask.from}`)
+  if (busyChat(t) || t.status === 'running') throw http(409, 'The answer agent is still working')
+  if (t.acting) throw http(409, `Already busy: ${t.acting}`)
+  const body = String(edited ?? t.result?.reply ?? '').trim()
+  if (!body) throw http(400, 'There is no reply to send')
+  t.acting = 'sending the reply'
+  changed()
+  try {
+    const g = await import('../mcp/gchat.js')
+    await g.replyTo(t.ask.space, t.ask.dm ? '' : t.ask.thread, body)
+  } catch (e) {
+    log(t, `Sending the reply failed: ${e.message}`)
+    throw http(502, `Not sent: ${e.message}`)
+  } finally {
+    t.acting = ''
+    changed()
+  }
+  Object.assign(t.ask, { replySentAt: Date.now(), replySent: body })
+  const line = `Sent the reply to ${t.ask.from} in Google Chat`
+  log(t, line)
+  audit(t, 'Send Google Chat reply', `${t.ask.from} (${t.ask.spaceName || t.ask.space}): ${body}`)
+  if (!t.result?.needsBuilder || t.builderTaskId) Object.assign(t, { status: 'done', doneAt: Date.now() })
+  if (t.chatId && agent.getChat(t.chatId)) agent.noteForNextTurn(t.chatId, `the user sent this reply to ${t.ask.from}: "${clip(body, 400)}".`)
+  agent.hooks.emit('task_event', { text: `The user sent ${t.ask.from} the reply to their question in Google Chat.`, low: true })
+  changed()
+  return line
+}
+
+// Start builder: a ticket task (a builder's commits and PR go under a ticket) whose brief is what the answer agent
+// found. ticket: the user's choice, else the one the answer named. mode: build or investigate, else the answer's.
+export async function askToBuilder (id, { ticket, mode } = {}) {
+  const t = must(id)
+  if (t.kind !== 'ask') throw http(409, 'This task is not a question')
+  if (busyChat(t) || t.status === 'running') throw http(409, 'The answer agent is still working')
+  const had = t.builderTaskId && find(t.builderTaskId)
+  if (had && LIVE.includes(had.status)) throw http(409, `A builder is already on it: "${had.title}"`)
+  const r = t.result || {}
+  const key = String(ticket || r.ticket || '').trim().toUpperCase()
+  if (!/^[A-Z][A-Z0-9]+-\d+$/.test(key)) throw http(400, 'Which Jira ticket is this work for (FM-1234)? A builder\'s commits and PR go under a ticket.')
+  const how = mode || r.builderMode || 'build'
+  const brief = [
+    `${t.ask.from === 'You' ? 'The user asked' : `${t.ask.from} asked the user in Google Chat`}: "${clip(t.ask.text, 800)}"`,
+    `The answer agent found (${r.confidence || 'low'} confidence): ${r.answer || 'nothing yet'}`,
+    r.brief && `Its brief for you: ${r.brief}`,
+    r.builderWhy && `Why a builder: ${r.builderWhy}`
+  ].filter(Boolean).join('\n')
+  const open = st.tasks.find(x => x.ticket === key && LIVE.includes(x.status))
+  let b
+  if (open && open.status !== 'offered') throw http(409, `${key} already has a task: "${open.title}" (${open.status}). Tell its builder in that chat.`)
+  if (open) {
+    Object.assign(open, { brief, briefFrom: 'ask', fromAsk: t.id })
+    start(open.id, { mode: how })
+    b = open
+  } else {
+    let tk = st.tickets.find(k => k.key === key)
+    if (!tk) {
+      const f = !jira.hasToken() ? {} : await jira.getIssue(key, ['summary', 'issuetype', 'priority', 'labels', 'status']).then(i => i.fields || {}, () => ({}))
+      tk = { key, summary: f.summary || key, type: f.issuetype?.name, priority: f.priority?.name, labels: f.labels || [], status: f.status?.name }
+    }
+    b = ticketTask(tk, { mode: how })
+    Object.assign(b, { brief, briefFrom: 'ask', fromAsk: t.id })
+    log(b, `From a question${t.ask.from === 'You' ? '' : ` by ${t.ask.from}`}: you tapped Start builder`)
+  }
+  t.builderTaskId = b.id
+  const line = `A builder ${how === 'investigate' ? 'investigates' : 'works on'} ${key}, starting from the answer`
+  log(t, line)
+  if (!r.reply || !t.ask.space || t.ask.replySentAt) Object.assign(t, { status: 'done', doneAt: Date.now() })
+  changed()
+  pump()
+  return line
+}
+
 // ---------- start-up ----------
 
 export function startTasks () {
@@ -1056,6 +1323,7 @@ export function startTasks () {
     if (t.status !== 'running') continue
     t.restarts = (t.restarts || 0) + 1
     if (t.restarts > 2) Object.assign(t, { status: 'failed', error: 'Agent Hub restarted during this task three times' })
+    else if (t.kind === 'ask') Object.assign(t, { status: 'queued', queuedAt: Date.now(), followUp: t.chatId ? 'Agent Hub restarted while you were answering. Carry on from where you got to, then call answer.' : '' })
     else Object.assign(t, { status: 'queued', queuedAt: Date.now(), followUp: 'Agent Hub restarted while you were working on this task. Check where you got to (git status, git diff) and carry on, then call report_result. Its check of code-review and QA counts only source files in this worktree, not tests, docs or files elsewhere (a fix to that check came with this restart): if both already ran after your last source change, do not run them again, just report.' })
   }
   for (const t of st.tasks) t.acting = ''

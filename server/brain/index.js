@@ -375,6 +375,18 @@ function brainTools (chat) {
       changed()
       return `${t.id} is in the plan${a.order ? ` at #${a.order}` : ''}. It starts when the user taps Approve plan.`
     })),
+    // a question from Google Chat goes to the answer agent (tasks.js asks) at once: read-only and cheap, so no Approve plan
+    tool('answer_question', 'Hand a question someone asked the user in Google Chat to the answer agent: a small read-only agent (Sonnet) that checks the code on develop, the databases and Jira, answers it for the user and drafts the reply in their voice. It starts at once, without Approve plan; the user reads the answer and sends the reply from its task card, or starts a builder from there when a code change is needed. Use it when someone asks the user to check, look into or explain something about the code, data, a ticket or a bug. Not for greetings, scheduling or what only the user can answer (their plans, opinions, availability).', {
+      factId: z.string().describe('the Google Chat fact\'s id: the [id] in the update'),
+      question: z.string().optional().describe('the question in a sentence or two, when the message alone is unclear (it refers to earlier messages, or mixes several things)')
+    }, forToday(a => {
+      const f = day.facts.find(x => x.id === a.factId)
+      if (!f || !/^chat-/.test(f.kind)) throw new Error(`${a.factId} is not a Google Chat message in today's facts`)
+      const m = f.meta || {}
+      const t = tasks.ask({ text: m.text || f.detail || f.title, question: a.question, from: m.sender || 'Someone', space: m.space, message: m.message, thread: m.thread, dm: !!m.dm, spaceName: m.spaceName, url: f.url, at: m.at })
+      journal(`Gave ${m.sender || 'someone'}'s question to the answer agent (${t.id}).`)
+      return `${t.id}: the answer agent is on it. The user sees its answer and reply on the task card and sends the reply from there: do not draft a reply to this message.`
+    })),
     // so it can replace its own wrong proposal instead of asking the user to drop it
     tool('drop_proposal', 'Withdraw a task you proposed that has not started yet (waiting for Go), e.g. to replace it with a corrected one.', { taskId: z.string(), reason: z.string() },
       forToday(a => {
@@ -1233,7 +1245,7 @@ export async function scoutGoogle () {
     st.googleSince = started
     if (fresh.length) {
       day.facts.push(...fresh)
-      event(`From Google Chat (read just now from the source):\n${fresh.map(f => `- [${f.id}] ${f.title}${f.url ? ` <${f.url}>` : ''}`).join('\n')}\nIf someone is asking the user for something, put it on the board or propose a task; draft a reply only if one is clearly needed.`)
+      event(`From Google Chat (read just now from the source):\n${fresh.map(f => `- [${f.id}] ${f.title}${f.url ? ` <${f.url}>` : ''}`).join('\n')}\nIf someone asks the user to check, look into or explain something (code, data, a ticket, a bug), call answer_question with its id: the answer agent answers it and drafts the reply. Anything else they ask for goes on the board; draft a reply only if one is clearly needed.`)
     }
   } catch (e) {
     st.readers.google = { ...st.readers.google, at: Date.now(), ok: false, error: e.message }

@@ -32,7 +32,17 @@
     </div>
 
     <div v-if="open" class="q-mt-sm column q-gutter-y-sm ah-scrollbox" style="max-height: 46vh">
-      <div v-if="t.brief" class="text-caption"><b>Brain's note:</b> {{ t.brief }}</div>
+      <template v-if="isAsk">
+        <div class="ah-draft text-body2" style="white-space: pre-wrap; overflow-wrap: anywhere">{{ t.ask.text }}</div>
+        <div class="text-caption text-muted">{{ askWhere }}<template v-if="t.ask.url"> · <a :href="t.ask.url" target="_blank">open in Google Chat</a></template></div>
+        <div v-if="r?.answer" class="text-body2" style="white-space: pre-wrap; overflow-wrap: anywhere"><b>Answer:</b> {{ r.answer }}</div>
+        <div v-if="r?.needsBuilder" class="ah-alert is-warn">Needs a builder: {{ r.builderWhy }}</div>
+        <div v-if="t.ask.replySent || (r?.reply && t.ask.space)" class="column q-gutter-y-xs">
+          <div class="text-caption text-weight-medium">{{ t.ask.replySentAt ? `Sent to ${t.ask.from}` : `Reply to ${t.ask.from} (not sent)` }}</div>
+          <div class="ah-draft text-body2" style="white-space: pre-wrap">{{ t.ask.replySent || r.reply }}</div>
+        </div>
+      </template>
+      <div v-if="t.brief" class="text-caption" style="white-space: pre-wrap"><b>{{ t.briefFrom === 'ask' ? 'From the answer agent:' : "Brain's note:" }}</b> {{ t.brief }}</div>
       <div v-if="r?.summary" class="text-body2">{{ r.summary }}</div>
       <div v-if="r?.question && t.status === 'question'" class="ah-alert is-warn" style="white-space: pre-wrap">{{ r.question }}</div>
       <div v-if="t.error" class="ah-alert is-error">{{ t.error }}</div>
@@ -76,7 +86,10 @@
     </div>
 
     <div class="row q-gutter-sm q-mt-sm items-center">
-      <q-btn flat dense no-caps class="ah-ghost" icon="difference" label="Changes" :disable="!!t.worktreeRemoved" @click="emit('diff')" />
+      <q-btn v-if="!isAsk" flat dense no-caps class="ah-ghost" icon="difference" label="Changes" :disable="!!t.worktreeRemoved" @click="emit('diff')" />
+      <q-btn v-if="canSendReply" unelevated rounded no-caps color="primary" icon="send" label="Send reply" :loading="busy === 'chat-reply'" :disable="!!busy || !!t.acting" @click="sendReply" />
+      <q-btn v-if="isAsk && r?.reply && !t.ask.space" flat dense no-caps class="ah-ghost" icon="content_copy" label="Copy reply" @click="copyReply" />
+      <q-btn v-if="canStartBuilder && r?.needsBuilder" unelevated rounded no-caps color="primary" icon="build" :label="r.builderMode === 'investigate' ? 'Start builder to investigate' : 'Start builder'" :loading="busy === 'builder'" :disable="!!busy" @click="startBuilder(r.builderMode || 'build')" />
       <q-btn v-if="steps.length" unelevated rounded no-caps :color="shipColor" icon="rocket_launch" label="Ship" :loading="busy === 'ship'" :disable="t.working" @click="ship" />
       <q-btn v-if="waitingReplies.length && !editing" flat dense no-caps class="ah-ghost" icon="edit" label="Edit replies" @click="startEdit" />
       <q-btn v-else-if="editing" flat dense no-caps class="ah-ghost" label="Done editing" @click="editing = false" />
@@ -92,6 +105,8 @@
             <q-item v-if="canCommit" clickable :disable="t.working" @click="commit"><q-item-section>Commit & push only</q-item-section></q-item>
             <q-item v-if="waitingReplies.length" clickable :disable="t.working" @click="postReplies"><q-item-section>Post replies only</q-item-section></q-item>
             <q-item v-if="t.kind === 'ticket' && t.commits?.length && !t.pr" clickable :disable="t.working" @click="openPr"><q-item-section>Open PR only</q-item-section></q-item>
+            <q-item v-if="canStartBuilder" clickable @click="startBuilder('build')"><q-item-section>Start a builder to fix it</q-item-section></q-item>
+            <q-item v-if="canStartBuilder" clickable @click="startBuilder('investigate')"><q-item-section>Start a builder to investigate</q-item-section></q-item>
             <q-item v-if="!['closed', 'running'].includes(t.status) && !t.working" clickable class="text-negative" @click="close"><q-item-section>Close task</q-item-section></q-item>
           </q-list>
         </q-menu>
@@ -127,7 +142,17 @@ const VERDICT = {
   'pre-existing': { label: 'Pre-existing', cls: '' }
 }
 const pill = computed(() => TASK_STATUS[t.value.status] || { label: t.value.status, cls: '' })
-const headline = computed(() => t.value.kind === 'pr-comments'
+const isAsk = computed(() => t.value.kind === 'ask')
+const askWhere = computed(() => {
+  const a = t.value.ask || {}
+  return !a.space ? 'You asked it here' : `${a.from} · ${a.dm ? 'direct message' : a.spaceName || 'a space'}${a.at ? ` · ${new Date(a.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`
+})
+const answered = computed(() => isAsk.value && !!r.value && !t.value.working && t.value.status !== 'running')
+const canSendReply = computed(() => answered.value && !!t.value.ask.space && !!r.value.reply && !t.value.ask.replySentAt)
+const canStartBuilder = computed(() => answered.value && !t.value.builderTaskId)
+const headline = computed(() => isAsk.value
+  ? `Question from ${t.value.ask.from === 'You' ? 'you' : t.value.ask.from}${t.value.ask.space ? ` · ${t.value.ask.dm ? 'DM' : t.value.ask.spaceName || 'Google Chat'}` : ''}`
+  : t.value.kind === 'pr-comments'
   ? `${t.value.comments} review comment${t.value.comments === 1 ? '' : 's'} on PR #${t.value.pr}`
   : t.value.kind === 'pr-work' ? `PR #${t.value.pr} · ${t.value.branch}`
     : `${t.value.ticket}${t.value.mode === 'investigate' ? ' · investigate' : ''} · ${t.value.branch || 'branch not made yet'}`)
@@ -145,12 +170,18 @@ const canComplete = computed(() => ['ready', 'question', 'blocked', 'failed'].in
 const leftOver = computed(() => [
   r.value?.files?.length && !r.value.committed && `${r.value.files.length} file${r.value.files.length === 1 ? '' : 's'} not committed`,
   waitingReplies.value.length && `${waitingReplies.value.length === 1 ? 'a reply draft' : `${waitingReplies.value.length} reply drafts`} not posted`,
-  t.value.kind === 'ticket' && t.value.mode !== 'investigate' && !t.value.pr && t.value.commits?.length && 'no PR opened'
+  t.value.kind === 'ticket' && t.value.mode !== 'investigate' && !t.value.pr && t.value.commits?.length && 'no PR opened',
+  canSendReply.value && `the reply to ${t.value.ask.from} not sent`
 ].filter(Boolean))
 const shipColor = computed(() => !canCommit.value || t.value.gate.ok ? 'primary' : 'warning')
 const mins = ts => { const m = Math.max(0, Math.round((now.value - ts) / 60e3)); return m < 1 ? 'now' : `${m} min` }
 const checks = computed(() => {
   const x = r.value
+  if (isAsk.value) {
+    if (!x || t.value.status === 'running') return 'The answer agent is on it: Sonnet, read-only, on develop. Nothing is sent.'
+    return [`${x.confidence} confidence`, x.needsBuilder ? 'needs a builder' : 'no builder needed', t.value.builderTaskId && 'a builder took it over',
+      t.value.ask.space && (t.value.ask.replySentAt ? 'reply sent' : x.reply ? 'reply not sent' : 'no reply drafted')].filter(Boolean).join(' · ')
+  }
   if (!x) return t.value.working || t.value.status === 'running' ? 'The builder is working: checking each point, fixing, then code-review and QA. Nothing is committed.' : 'No report yet.'
   const parts = []
   if (x.review) parts.push(`code-review: ${x.review.ran ? 'ran' : 'not run'}`)
@@ -245,6 +276,33 @@ function tellTeam () {
     cancel: { flat: true, noCaps: true },
     ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Post' }
   }).onOk(text => act('team', 'team', { text: String(text || '').trim() }))
+}
+
+// the answer agent's reply, edited if need be, sent to whoever asked: only from this tap
+function sendReply () {
+  const a = t.value.ask
+  $q.dialog({
+    title: `Send to ${a.from}`,
+    message: `In Google Chat, ${a.dm ? 'in your direct messages' : `in its thread in ${a.spaceName || 'the space'}`}, as you. Edit it first if you like.`,
+    prompt: { model: r.value.reply, type: 'textarea', outlined: true, dense: true, autogrow: true },
+    cancel: { flat: true, noCaps: true },
+    ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Send' }
+  }).onOk(text => { if (String(text || '').trim()) act('chat-reply', 'chat-reply', { text: String(text).trim() }) })
+}
+
+function copyReply () {
+  navigator.clipboard.writeText(r.value.reply).then(() => done('Reply copied'), fail)
+}
+
+// a builder takes over with what the answer agent found; its commits and PR go under a ticket
+function startBuilder (mode) {
+  $q.dialog({
+    title: mode === 'investigate' ? 'Start a builder to investigate' : 'Start a builder to fix it',
+    message: `It gets the question and everything the answer agent found, in its own chat and worktree (Opus, with code-review and QA${mode === 'investigate' ? ', no code change' : ''}). Which Jira ticket is the work for?`,
+    prompt: { model: r.value?.ticket || '', type: 'text', outlined: true, dense: true, placeholder: 'FM-1234' },
+    cancel: { flat: true, noCaps: true },
+    ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Start builder' }
+  }).onOk(ticket => act('builder', 'builder', { ticket: String(ticket || '').trim(), mode }))
 }
 
 function removeWorktree () {

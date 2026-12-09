@@ -236,7 +236,8 @@ export async function googleReader (since) {
           detail: clip(messageText(m), 500),
           url: `https://chat.google.com/${s.name.replace('spaces/', isDm ? 'dm/' : 'room/')}`,
           source: `gchat:${m.name}`,
-          meta: { space: s.name, message: m.name, sender: m.sender?.displayName, at: m.createTime, dm: isDm }
+          // thread, text and spaceName: the answer agent (tasks.js asks) reads the thread and replies in it
+          meta: { space: s.name, message: m.name, thread: m.thread?.name || '', spaceName: s.displayName || '', sender: m.sender?.displayName, at: m.createTime, dm: isDm, text: messageText(m).slice(0, 4000) }
         }))
       }
     }

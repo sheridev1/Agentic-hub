@@ -79,7 +79,7 @@ const PIPE_NOTE = `This chat is the user's pipeline and preview watcher in agent
 //   maxTurnMinutes: instead of config.limits.maxTurnMinutes   localCommits: local git commands are not asked (builders)
 //   waitForDeps: a new worktree waits for the shared node_modules (deps.js) instead of starting without it
 //   noPosting: anything that posts outside this machine is blocked (see OUTWARD)
-//   options(chat): extra Agent SDK options (in-process MCP tools, allowedTools, …)
+//   options(chat): extra Agent SDK options (in-process MCP tools, allowedTools, maxTurns, …)
 const KINDS = new Map()
 export const registerKind = (kind, spec) => KINDS.set(kind, spec)
 export const kindOf = chat => KINDS.get(chat?.kind) || {}
@@ -440,6 +440,8 @@ function start (chat) {
       settingSources: extra.settingSources || ['user', 'project', 'local'],
       skills: extra.skills || 'all',
       ...(extra.tools ? { tools: extra.tools } : {}),
+      // a step cap per turn (the answer agent): the turn ends with error_max_turns when it is reached
+      ...(extra.maxTurns ? { maxTurns: extra.maxTurns } : {}),
       ...(extra.strictMcpConfig || extra.mcpAllow ? { strictMcpConfig: true } : {}),
       ...(extra.mcpAllow ? { settings: { disableClaudeAiConnectors: true } } : {}),
       ...effortOf(chat.model, extra),
