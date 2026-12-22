@@ -110,6 +110,7 @@ export function status () {
       plan: d.plan,
       state: d.state,
       wrapup: d.wrapup,
+      updatingAt: d.updatingAt && Date.now() - d.updatingAt < 10 * 60e3 ? d.updatingAt : 0,
       journal: d.journal.slice(-30),
       facts: d.facts.map(({ meta, ...f }) => f),
       counts: { facts: d.facts.length, verified: count('verified'), stale: count('stale'), wrong: count('wrong'), unverified: count('unverified') },
@@ -458,8 +459,8 @@ function brainTools (chat) {
       const target = !a.day || a.day === day?.id ? day : loadDay(a.day)
       if (!target) return fail(`No notebook for ${a.day}`)
       const { day: _d, ...w } = a
-      target.wrapup = { ...w, at: Date.now() }
-      if (target === day) { day.stage = day.stage === 'wrapping' ? 'wrapped' : day.stage; changed() } else save(dayFile(target.id), target)
+      target.wrapup = { ...w, at: Date.now(), ...(target.wrapup ? { updates: (target.wrapup.updates || 0) + 1 } : {}) }
+      if (target === day) { day.stage = day.stage === 'wrapping' ? 'wrapped' : day.stage; day.updatingAt = undefined; changed() } else save(dayFile(target.id), target)
       handIn(chat.id, 'write_wrapup', a)
       return 'Wrap-up saved.'
     })
@@ -677,12 +678,47 @@ export function setEnabled (on) {
   return status()
 }
 
-export function wrapUp () {
-  if (!day?.brainChatId) throw Object.assign(new Error('There is no day to wrap up yet'), { status: 400 })
-  stage('wrapping')
+// What the wrap-up is written from, as it is now: today's task chats, and the user's Jira tickets that changed today.
+// Jira is the truth for a ticket's status: the user often finishes or applies something by hand, after a task's summary
+// or the morning's facts were written ("the script is ready, not applied yet").
+async function wrapFacts () {
   const open = tasks.status().tasks.filter(t => !['closed'].includes(t.status) && (t.status !== 'done' || (t.doneAt || 0) > day.startedAt))
-  agent.send(day.brainChatId, `${MARK} · wrap up the day\n\nThe user is finishing. Today's task chats:\n${open.map(t => `- ${t.title}: ${t.status}${t.commits?.length ? `, committed ${t.commits.map(c => c.sha).join(', ')}` : ''}${t.pr ? `, PR #${t.pr}` : ''}${t.result?.summary ? ` (${t.result.summary.slice(0, 160)})` : ''}`).join('\n') || '- none'}\n\nCall write_wrapup for today: done, in progress, blocked, promises the user made, and what tomorrow should start with. Draft the PPL end of day (ppl-day, kind end) and any Jira worklog the rules call for. Then end with a two-line summary.`)
+  const chats = open.map(t => `- ${t.title}: ${t.status}${t.commits?.length ? `, committed ${t.commits.map(c => c.sha).join(', ')}` : ''}${t.pr ? `, PR #${t.pr}` : ''}${t.result?.summary ? ` (${t.result.summary.slice(0, 160)})` : ''}`).join('\n') || '- none'
+  let now = ''
+  if (jira.hasToken()) {
+    try {
+      const issues = await jira.search(`assignee = "${config.jira.accountId}" AND updated >= "${dateOf(day.startedAt)}" ORDER BY updated DESC`, ['summary', 'status'], 50)
+      now = issues.map(i => `- ${i.key} ${i.fields.summary}: ${i.fields.status?.name}`).join('\n') || '- none changed today'
+    } catch (e) { now = `- Jira could not be read: ${e.message}` }
+  }
+  return `Today's task chats:\n${chats}${now ? `\n\nThe user's Jira tickets that changed today, as Jira shows them now. Jira is the truth for a ticket's status: a ticket Jira shows done or moved on is done or moved on, whatever a task's summary or the morning's facts said.\n${now}` : ''}`
+}
+
+export const wrapFactsForTests = () => wrapFacts()
+
+export async function wrapUp () {
+  if (!day?.brainChatId) throw Object.assign(new Error('There is no day to wrap up yet'), { status: 400 })
+  const facts = await wrapFacts()
+  stage('wrapping')
+  agent.send(day.brainChatId, `${MARK} · wrap up the day\n\nThe user is finishing. ${facts}\n\nCall write_wrapup for today: done, in progress, blocked, promises the user made, and what tomorrow should start with. Draft the PPL end of day (ppl-day, kind end) and any Jira worklog the rules call for. Then end with a two-line summary.`)
   learnBatch() // the day's review comments, all at once
+  return status()
+}
+
+// Update: the wrap-up was written from what the Brain knew then; the user finished or changed things since. The
+// Brain writes it again from Jira and the task chats as they are now. It replaces the old one (tomorrow starts from
+// it) and the unsent PPL end of day; a posted one is not posted again. The day stays wrapped up meanwhile:
+// updatingAt shows the update on its way, until write_wrapup, for 10 minutes at most.
+export async function updateWrapUp () {
+  if (!day?.brainChatId || !day.wrapup) throw Object.assign(new Error('Today has no wrap-up yet: tap Wrap up first'), { status: 400 })
+  if (['gathering', 'verifying', 'planning', 'wrapping'].includes(day.stage)) throw Object.assign(new Error('The Brain is busy with the day: try again in a minute'), { status: 409 })
+  if (day.updatingAt && Date.now() - day.updatingAt < 10 * 60e3) return status()
+  const facts = await wrapFacts()
+  const posted = day.drafts.find(x => x.type === 'ppl-day' && x.target?.kind === 'end' && x.status === 'sent')
+  const at = ts => new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  day.updatingAt = Date.now()
+  changed()
+  agent.send(day.brainChatId, `${MARK} · update the wrap-up\n\nThe user says today's wrap-up is out of date: they finished or changed things since you wrote it at ${at(day.wrapup.at)}. ${facts}\n\nYour wrap-up so far:\n${JSON.stringify({ done: day.wrapup.done, inProgress: day.wrapup.inProgress, blocked: day.wrapup.blocked, promises: day.wrapup.promises, tomorrow: day.wrapup.tomorrow })}\n\nCall write_wrapup for today again with the corrected lists: it replaces the earlier one, and tomorrow starts from it. ${posted ? `The PPL end of day was already posted at ${at(posted.sentAt)}: do not draft another, and name in your summary what it got wrong.` : 'Draft the PPL end of day again (ppl-day, kind end): it replaces the unsent one.'} Then end with two lines: what changed.`)
   return status()
 }
 
@@ -1222,23 +1258,33 @@ export function discardDraft (id, reason = '') {
 
 // ---------- start-up: the server starting and the machine waking count as the user arriving ----------
 
-// ---------- the Google scout: new Chat DMs and @mentions during the day ----------
-
+// ---------- the Google scout: new Chat DMs and @mentions, all the time ----------
+// Plain code, every few minutes, day or night (the user's decision, 2026-12-13): each new message goes straight to the
+// answer agent (tasks.fromChat), which says what they want (a question, an issue, a feature or other) and drafts the
+// reply the user sends from the task card. A bare acknowledgement ("ok", "thanks", 👍) goes nowhere. The Brain only
+// hears of each message as low news it can plan around (tasks.fromChat), and the day's notebook keeps them as facts.
 let scouting = false
+const CHAT_FIRST_LOOKBACK = 24 * 36e5 // the first check looks back a day
+const CHAT_MAX_LOOKBACK = 3 * 864e5 // after the laptop was off for days, three days at most
 export async function scoutGoogle () {
-  if (scouting || !cfg.google || !st.enabled || !day || !['ready', 'running'].includes(day.stage)) return
+  if (scouting || !cfg.google) return
   scouting = true
-  const since = Math.max(st.googleSince || 0, day.startedAt)
   const started = Date.now()
+  const since = Math.max(st.googleSince || started - CHAT_FIRST_LOOKBACK, started - CHAT_MAX_LOOKBACK)
   try {
     const { facts, missing } = await readers.googleReader(since)
-    const seen = new Set(day.facts.map(f => f.source))
-    const fresh = facts.filter(f => f.kind !== 'meeting' && !seen.has(f.source))
-    st.readers.google = { at: Date.now(), ok: true, count: (st.readers.google?.count || 0) + fresh.length, missing }
+    const chats = facts.filter(f => /^chat-/.test(f.kind))
+    let handed = 0
+    for (const f of chats) {
+      const m = f.meta || {}
+      const t = tasks.fromChat({ text: m.text || f.detail || f.title, from: m.sender, space: m.space, message: m.message, thread: m.thread, dm: !!m.dm, spaceName: m.spaceName, url: f.url, at: m.at })
+      if (t) handed++
+    }
+    st.readers.google = { at: Date.now(), ok: true, count: (st.readers.google?.count || 0) + chats.length, handed: (st.readers.google?.handed || 0) + handed, missing }
     st.googleSince = started
-    if (fresh.length) {
-      day.facts.push(...fresh)
-      event(`From Google Chat (read just now from the source):\n${fresh.map(f => `- [${f.id}] ${f.title}${f.url ? ` <${f.url}>` : ''}`).join('\n')}\nIf someone asks the user to check, look into or explain something (code, data, a ticket, a bug), call answer_question with its id: the answer agent answers it and drafts the reply. Anything else they ask for goes on the board; draft a reply only if one is clearly needed.`)
+    if (day && chats.length) {
+      const seen = new Set(day.facts.map(f => f.source))
+      day.facts.push(...chats.filter(f => !seen.has(f.source)))
     }
   } catch (e) {
     st.readers.google = { ...st.readers.google, at: Date.now(), ok: false, error: e.message }
@@ -1283,8 +1329,9 @@ export function startBrain () {
     if (!at || !st.enabled || !day || day.id !== dateOf(Date.now()) || day.wrapup || day.autoWrapAt || !['ready', 'running'].includes(day.stage)) return
     if (new Date().toTimeString().slice(0, 5) < at) return
     day.autoWrapAt = Date.now()
-    try { wrapUp() } catch (e) { console.error('brain: wrap-up failed:', e.message) }
+    wrapUp().catch(e => console.error('brain: wrap-up failed:', e.message))
   }, 60e3)
+  setTimeout(() => scoutGoogle().catch(() => {}), 90e3)
   setInterval(() => scoutGoogle().catch(() => {}), (cfg.googleEveryMinutes || 5) * 60e3)
   // know early when the PPL sign-in has expired, not only at the start of day
   const pplCheck = () => st.enabled && ppl.check().then(changed, () => {})

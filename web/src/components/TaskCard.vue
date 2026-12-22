@@ -31,14 +31,23 @@
       </q-btn>
     </div>
 
-    <div v-if="open" class="q-mt-sm column q-gutter-y-sm ah-scrollbox" style="max-height: 46vh">
+    <div v-if="open" class="q-mt-sm column no-wrap q-gutter-y-sm ah-scrollbox" style="max-height: 46vh">
       <template v-if="isAsk">
+        <!-- what they ask for (a Jira mention): question, issue, feature or other, in one line -->
+        <div v-if="r?.asks" class="row items-center no-wrap q-gutter-x-sm">
+          <span class="ah-pill is-small is-info" style="flex: none"><q-icon :name="ASK_KIND[r.asks]?.icon || 'chat_bubble_outline'" size="14px" />{{ ASK_KIND[r.asks]?.label || r.asks }}</span>
+          <div class="col text-body2 text-weight-medium" style="min-width: 0; overflow-wrap: anywhere">{{ r.request }}</div>
+        </div>
+        <div v-if="r?.size" class="row items-center q-gutter-x-xs">
+          <span class="ah-pill is-small"><q-icon name="straighten" size="14px" />{{ { small: 'Small fix', medium: 'Medium fix', large: 'Large fix' }[r.size] }}</span>
+          <span class="ah-pill is-small" :class="r.clear ? 'is-live' : 'is-warn'"><q-icon :name="r.clear ? 'check' : 'help_outline'" size="14px" />{{ r.clear ? 'Clear' : 'Has open questions' }}</span>
+        </div>
         <div class="ah-draft text-body2" style="white-space: pre-wrap; overflow-wrap: anywhere">{{ t.ask.text }}</div>
-        <div class="text-caption text-muted">{{ askWhere }}<template v-if="t.ask.url"> · <a :href="t.ask.url" target="_blank">open in Google Chat</a></template></div>
+        <div class="text-caption text-muted">{{ askWhere }}<template v-if="t.ask.url"> · <a :href="t.ask.url" target="_blank">open in {{ t.ask.jira ? 'Jira' : 'Google Chat' }}</a></template></div>
         <div v-if="r?.answer" class="text-body2" style="white-space: pre-wrap; overflow-wrap: anywhere"><b>Answer:</b> {{ r.answer }}</div>
         <div v-if="r?.needsBuilder" class="ah-alert is-warn">Needs a builder: {{ r.builderWhy }}</div>
-        <div v-if="t.ask.replySent || (r?.reply && t.ask.space)" class="column q-gutter-y-xs">
-          <div class="text-caption text-weight-medium">{{ t.ask.replySentAt ? `Sent to ${t.ask.from}` : `Reply to ${t.ask.from} (not sent)` }}</div>
+        <div v-if="t.ask.replySent || (r?.reply && (t.ask.space || t.ask.jira))" class="column q-gutter-y-xs">
+          <div class="text-caption text-weight-medium">{{ t.ask.replySentAt ? `Sent to ${t.ask.from}` : `Reply to ${t.ask.from}${t.ask.jira ? ` on ${t.ask.jira.key}` : ''} (not sent)` }}<template v-if="t.ask.replyUrl"> · <a :href="t.ask.replyUrl" target="_blank">open</a></template></div>
           <div class="ah-draft text-body2" style="white-space: pre-wrap">{{ t.ask.replySent || r.reply }}</div>
         </div>
       </template>
@@ -80,16 +89,63 @@
         </div>
       </div>
 
-      <div v-if="t.log?.length" class="text-caption text-muted column">
-        <div v-for="(l, i) in t.log.slice(-6)" :key="i">{{ time(l.at) }} · {{ l.text }}</div>
+      <!-- how the work went: this task's numbers, each next to the typical builder task of the last 7 days -->
+      <div v-if="!isAsk" class="column no-wrap q-gutter-y-xs" style="min-width: 0">
+        <div class="row items-center no-wrap q-gutter-x-xs">
+          <div class="text-caption text-weight-medium" style="flex: none">Scorecard</div>
+          <div class="col ellipsis text-caption text-muted" style="min-width: 0">{{ sc ? `typical: the median of ${sc.typical.tasks} task${sc.typical.tasks === 1 ? '' : 's'} in the last ${sc.typical.days} days` : '' }}</div>
+          <q-btn flat round dense size="xs" icon="refresh" class="ah-ghost" :loading="scLoading" aria-label="Reload the scorecard" @click="loadScore" />
+        </div>
+        <!-- the score, 0 to 100, with this week's average; Why lists each part's points -->
+        <div v-if="sc?.score" class="row items-center no-wrap q-gutter-x-sm">
+          <div class="ah-score-num" :class="`is-${sc.score.grade.toLowerCase()}`" :aria-label="`Score ${sc.score.score} out of 100, ${sc.score.grade}`">{{ sc.score.score }}</div>
+          <div class="col" style="min-width: 0">
+            <div class="text-body2 text-weight-medium">{{ sc.score.grade }} <span class="text-caption text-muted">· score out of 100</span></div>
+            <div class="text-caption text-muted ellipsis">{{ weekLine }}</div>
+          </div>
+          <q-btn flat dense no-caps size="sm" class="ah-ghost" :icon="showParts ? 'expand_less' : 'expand_more'" :label="showParts ? 'Hide' : 'Why'" @click="showParts = !showParts" />
+        </div>
+        <div v-if="sc?.score && showParts" class="column no-wrap q-gutter-y-xs">
+          <div v-for="x in sc.score.parts" :key="x.key" class="row items-center no-wrap q-gutter-x-sm text-caption">
+            <div class="ah-part-bar" aria-hidden="true"><i :style="{ width: `${(x.got / x.max) * 100}%` }" /></div>
+            <div class="col" style="min-width: 0"><b>{{ x.label }}</b> <span class="text-muted">· {{ x.why }}</span></div>
+            <div class="text-muted" style="flex: none; font-variant-numeric: tabular-nums">{{ x.got }} / {{ x.max }}</div>
+          </div>
+          <div v-if="cutLine" class="text-caption">{{ cutLine }}</div>
+          <div class="text-caption text-muted">A part that doesn't apply to this task is left out, and the rest is scaled to 100.</div>
+        </div>
+        <div v-if="scErr" class="text-caption text-negative">{{ scErr }}</div>
+        <q-skeleton v-else-if="!sc" type="rect" height="64px" animation="wave" />
+        <div v-else class="ah-score">
+          <div v-for="c in cells" :key="c.label" class="ah-score-cell" :tabindex="c.tip ? 0 : undefined">
+            <div class="text-caption text-muted ellipsis">{{ c.label }}</div>
+            <div class="row items-center no-wrap q-gutter-x-xs">
+              <q-icon v-if="c.icon" :name="c.icon" size="14px" :class="c.tone" />
+              <span class="text-body2 text-weight-medium ellipsis">{{ c.value }}</span>
+            </div>
+            <div v-if="c.sub" class="text-caption text-muted ah-clamp-2">{{ c.sub }}</div>
+            <q-tooltip v-if="c.tip" max-width="320px">{{ c.tip }}</q-tooltip>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="t.log?.length" class="column">
+        <div class="row items-center no-wrap">
+          <div class="col text-caption text-weight-medium">Activity</div>
+          <q-btn v-if="t.log.length > 6" flat dense no-caps size="sm" class="ah-ghost" :label="allLog ? 'Show the last 6' : `Show all ${t.log.length}`" @click="allLog = !allLog" />
+        </div>
+        <div class="text-caption text-muted column">
+          <div v-for="(l, i) in (allLog ? t.log : t.log.slice(-6))" :key="i">{{ when(l.at) }} · {{ l.text }}</div>
+        </div>
       </div>
     </div>
 
     <div class="row q-gutter-sm q-mt-sm items-center">
       <q-btn v-if="!isAsk" flat dense no-caps class="ah-ghost" icon="difference" label="Changes" :disable="!!t.worktreeRemoved" @click="emit('diff')" />
-      <q-btn v-if="canSendReply" unelevated rounded no-caps color="primary" icon="send" label="Send reply" :loading="busy === 'chat-reply'" :disable="!!busy || !!t.acting" @click="sendReply" />
-      <q-btn v-if="isAsk && r?.reply && !t.ask.space" flat dense no-caps class="ah-ghost" icon="content_copy" label="Copy reply" @click="copyReply" />
-      <q-btn v-if="canStartBuilder && r?.needsBuilder" unelevated rounded no-caps color="primary" icon="build" :label="r.builderMode === 'investigate' ? 'Start builder to investigate' : 'Start builder'" :loading="busy === 'builder'" :disable="!!busy" @click="startBuilder(r.builderMode || 'build')" />
+      <q-btn v-if="canSendReply" unelevated rounded no-caps color="primary" icon="send" :label="t.ask.triage ? `Comment on ${t.ask.jira.key}` : t.ask.jira ? `Reply on ${t.ask.jira.key}` : 'Send reply'" :loading="busy === 'chat-reply'" :disable="!!busy || !!t.acting" @click="sendReply" />
+      <q-btn v-if="isAsk && r?.reply && !t.ask.space && !t.ask.jira" flat dense no-caps class="ah-ghost" icon="content_copy" label="Copy reply" @click="copyReply" />
+      <q-btn v-if="canStartBuilder && r?.pr && (r.needsBuilder || r.merge)" unelevated rounded no-caps color="primary" :icon="r.merge ? 'merge' : 'build'" :label="r.merge ? `Merge develop into #${r.pr.id}` : `Work on PR #${r.pr.id}`" :loading="busy === 'builder'" :disable="!!busy" @click="startOnPr" />
+      <q-btn v-else-if="canStartBuilder && r?.needsBuilder" unelevated rounded no-caps color="primary" icon="build" :label="r.builderMode === 'investigate' ? 'Start builder to investigate' : 'Start builder'" :loading="busy === 'builder'" :disable="!!busy" @click="startBuilder(r.builderMode || 'build')" />
       <q-btn v-if="steps.length" unelevated rounded no-caps :color="shipColor" icon="rocket_launch" label="Ship" :loading="busy === 'ship'" :disable="t.working" @click="ship" />
       <q-btn v-if="waitingReplies.length && !editing" flat dense no-caps class="ah-ghost" icon="edit" label="Edit replies" @click="startEdit" />
       <q-btn v-else-if="editing" flat dense no-caps class="ah-ghost" label="Done editing" @click="editing = false" />
@@ -119,7 +175,7 @@
 
 <script setup>
 import { useQuasar } from 'quasar'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { TASK_STATUS, api, now } from '../store.js'
 
 const props = defineProps({ task: { type: Object, required: true } })
@@ -144,15 +200,28 @@ const VERDICT = {
 }
 const pill = computed(() => TASK_STATUS[t.value.status] || { label: t.value.status, cls: '' })
 const isAsk = computed(() => t.value.kind === 'ask')
+const ASK_KIND = {
+  question: { label: 'Question', icon: 'help_outline' },
+  issue: { label: 'Issue', icon: 'bug_report' },
+  feature: { label: 'Feature request', icon: 'lightbulb' },
+  other: { label: 'Other', icon: 'chat_bubble_outline' }
+}
 const askWhere = computed(() => {
   const a = t.value.ask || {}
-  return !a.space ? 'You asked it here' : `${a.from} · ${a.dm ? 'direct message' : a.spaceName || 'a space'}${a.at ? ` · ${new Date(a.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`
+  const at = a.at ? ` · ${new Date(a.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''
+  if (a.triage) return `Unassigned ${(a.jira.type || 'bug').toLowerCase()} · ${a.jira.priority || 'no'} priority · ${a.jira.status}${a.triage.reporter ? ` · reported by ${a.triage.reporter}` : ''}${a.triage.isNew ? ' · new' : ' · from the backlog'}`
+  if (a.jira) return `${a.from} · comment on ${a.jira.key} ${a.jira.summary}${a.jira.status ? ` (${a.jira.status})` : ''} · ${a.jira.yours ? 'your ticket' : `assigned to ${a.jira.assignee || 'nobody'}`}${at}`
+  return !a.space ? 'You asked it here' : `${a.from} · ${a.dm ? 'direct message' : a.spaceName || 'a space'}${at}`
 })
 const answered = computed(() => isAsk.value && !!r.value && !t.value.working && t.value.status !== 'running')
-const canSendReply = computed(() => answered.value && !!t.value.ask.space && !!r.value.reply && !t.value.ask.replySentAt)
+const canSendReply = computed(() => answered.value && !!(t.value.ask.space || t.value.ask.jira) && !!r.value.reply && !t.value.ask.replySentAt)
 const canStartBuilder = computed(() => answered.value && !t.value.builderTaskId)
 const headline = computed(() => isAsk.value
-  ? `Question from ${t.value.ask.from === 'You' ? 'you' : t.value.ask.from}${t.value.ask.space ? ` · ${t.value.ask.dm ? 'DM' : t.value.ask.spaceName || 'Google Chat'}` : ''}`
+  ? t.value.ask.triage
+    ? `Triage · ${t.value.ask.jira.key}`
+    : t.value.ask.jira
+    ? `${t.value.ask.from} mentioned you on ${t.value.ask.jira.key}`
+    : `Question from ${t.value.ask.from === 'You' ? 'you' : t.value.ask.from}${t.value.ask.space ? ` · ${t.value.ask.dm ? 'DM' : t.value.ask.spaceName || 'Google Chat'}` : ''}`
   : t.value.kind === 'pr-comments'
   ? `${t.value.comments} review comment${t.value.comments === 1 ? '' : 's'} on PR #${t.value.pr}`
   : t.value.kind === 'pr-work' ? `PR #${t.value.pr} · ${t.value.branch}`
@@ -162,6 +231,7 @@ const waitingReplies = computed(() => replies.value.filter(x => !x.postedAt))
 const canCommit = computed(() => r.value?.files?.length && !r.value.committed && (t.value.gate.ok || t.value.gate.force))
 // what Ship does, in order (the server does the same)
 const steps = computed(() => [
+  t.value.mergePending && !r.value?.files?.length && `push the merge of develop to ${t.value.branch}`,
   canCommit.value && `commit ${r.value.files.length} file${r.value.files.length === 1 ? '' : 's'} and push to ${t.value.branch}`,
   waitingReplies.value.length && `post ${waitingReplies.value.length === 1 ? 'the reply' : `${waitingReplies.value.length} replies`} on PR #${t.value.pr}`,
   t.value.kind === 'ticket' && !t.value.pr && t.value.mode !== 'investigate' && (t.value.commits?.length || canCommit.value) && `open a PR from ${t.value.branch} into develop`
@@ -169,6 +239,7 @@ const steps = computed(() => [
 const canComplete = computed(() => ['ready', 'question', 'blocked', 'failed'].includes(t.value.status) && !t.value.working)
 // what is still waiting, named in the Complete dialog (the server names the same in the task's log)
 const leftOver = computed(() => [
+  t.value.mergePending && 'the merge of develop not pushed',
   r.value?.files?.length && !r.value.committed && `${r.value.files.length} file${r.value.files.length === 1 ? '' : 's'} not committed`,
   waitingReplies.value.length && `${waitingReplies.value.length === 1 ? 'a reply draft' : `${waitingReplies.value.length} reply drafts`} not posted`,
   t.value.kind === 'ticket' && t.value.mode !== 'investigate' && !t.value.pr && t.value.commits?.length && 'no PR opened',
@@ -179,9 +250,9 @@ const mins = ts => { const m = Math.max(0, Math.round((now.value - ts) / 60e3));
 const checks = computed(() => {
   const x = r.value
   if (isAsk.value) {
-    if (!x || t.value.status === 'running') return 'The answer agent is on it: Sonnet, read-only, on develop. Nothing is sent.'
-    return [`${x.confidence} confidence`, x.needsBuilder ? 'needs a builder' : 'no builder needed', t.value.builderTaskId && 'a builder took it over',
-      t.value.ask.space && (t.value.ask.replySentAt ? 'reply sent' : x.reply ? 'reply not sent' : 'no reply drafted')].filter(Boolean).join(' · ')
+    if (!x || t.value.status === 'running') return t.value.ask.jira ? 'The answer agent is reading the ticket to work out what they need: Sonnet, read-only. Nothing is posted.' : 'The answer agent is on it: Sonnet, read-only, on develop. Nothing is sent.'
+    return [x.asks && ASK_KIND[x.asks]?.label, `${x.confidence} confidence`, x.needsBuilder ? 'needs a builder' : 'no builder needed', t.value.builderTaskId && 'a builder took it over',
+      (t.value.ask.space || t.value.ask.jira) && (t.value.ask.replySentAt ? 'reply sent' : x.reply ? 'reply not sent' : 'no reply drafted')].filter(Boolean).join(' · ')
   }
   if (!x) return t.value.working || t.value.status === 'running' ? 'The builder is working: checking each point, fixing, then code-review and QA. Nothing is committed.' : 'No report yet.'
   const parts = []
@@ -193,6 +264,102 @@ const checks = computed(() => {
   return parts.join(' · ')
 })
 const time = ts => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+// the activity log spans days: older lines carry their date
+const when = ts => new Date(ts).toDateString() === new Date().toDateString() ? time(ts) : new Date(ts).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const allLog = ref(false)
+
+// ---------- the scorecard (GET /api/tasks/:id/scorecard), loaded when the details are open ----------
+const sc = ref(null)
+const scErr = ref('')
+const scLoading = ref(false)
+async function loadScore () {
+  if (isAsk.value) return
+  scLoading.value = true
+  try { sc.value = await api(`/api/tasks/${t.value.id}/scorecard`); scErr.value = '' } catch (e) { scErr.value = `Scorecard: ${e.message}` } finally { scLoading.value = false }
+}
+let scSoon
+watch(() => [open.value, t.value.id], ([o], old) => {
+  if (old && old[1] !== t.value.id) { sc.value = null; scErr.value = ''; allLog.value = false }
+  if (o && !sc.value) loadScore()
+}, { immediate: true })
+// new activity: fresh numbers, a moment later (one reload for a burst of log lines)
+watch(() => t.value.log?.length, () => { if (!open.value) return; clearTimeout(scSoon); scSoon = setTimeout(loadScore, 1500) })
+onUnmounted(() => clearTimeout(scSoon))
+
+const showParts = ref(false)
+const weekLine = computed(() => {
+  const w = sc.value?.week
+  if (!w) return ''
+  const one = (x, when) => x.avg == null ? `${when}: no scored tasks` : `${when}: ${x.avg} average over ${x.n} task${x.n === 1 ? '' : 's'}`
+  return `${one(w.now, `Last ${w.days} days`)} · ${one(w.before, 'the week before')}`
+})
+const money = n => n == null ? '—' : `$${n.toFixed(2)}`
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
+// the score covers the builder's own work, up to the user's first message in this chat (scorecard.js withOwn)
+const cutLine = computed(() => {
+  const c = sc.value?.score?.scoredTo
+  if (!c) return ''
+  const did = [c.reviewRounds > 0 && plural(c.reviewRounds, 'code-review round'), c.qaRuns > 0 && plural(c.qaRuns, 'QA run'), c.reports > 0 && plural(c.reports, 'report'), c.cost > 0 && `${c.estimated ? 'about ' : ''}${money(c.cost)}`].filter(Boolean)
+  return `Scored up to your first message in this chat (${when(c.at)}). After it the builder followed your lead${did.length ? `: ${did.join(', ')}` : ''}. That part isn't scored.`
+})
+const dur = m => m == null ? '—' : m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)}h${Math.round(m % 60) ? ` ${Math.round(m % 60)}m` : ''}`
+const num = n => n == null ? '—' : String(Math.round(n * 10) / 10)
+const times = n => n === 1 ? 'once' : `${n} times`
+const QA = {
+  passed: { label: 'Passed', icon: 'check_circle', tone: 'text-positive' },
+  failed: { label: 'Failed', icon: 'cancel', tone: 'text-negative' },
+  blocked: { label: 'Blocked', icon: 'block', tone: 'text-warning' },
+  'not-run': { label: 'Not run', icon: 'remove_circle_outline', tone: 'text-muted' },
+  unknown: { label: 'Ran', icon: 'help_outline', tone: 'text-muted' }
+}
+const cells = computed(() => {
+  if (!sc.value) return []
+  const { metrics: whole, typical: ty, pr } = sc.value
+  // the builder's own part when the user wrote in this chat (what the score reads); a = what came after
+  const m = whole.own ? { ...whole, ...whole.own } : whole
+  const a = whole.after
+  const plus = (n, s) => n > 0 ? `+${s} after you wrote` : ''
+  const qa = QA[m.qa.status] || QA['not-run']
+  const tools = m.tools
+  const out = [
+    { label: 'Cost', value: `${m.own?.estimated ? '~' : ''}${money(m.cost)}`, sub: [`typical ${money(ty.cost)}`, plus(a?.cost, money(a?.cost))].filter(Boolean).join(' · '), tip: `This chat's cost as the Claude SDK reports it (API prices), against the median task.${m.own ? ` Up to your first message${m.own.estimated ? ', estimated from the session\'s token use' : ''}; ${money(whole.cost)} in all.` : ''}` },
+    { label: 'Tool calls', value: String(tools.calls), sub: `typical ${num(ty.toolCalls)}`, tip: tools.top.length ? `Most used: ${tools.top.map(x => `${x.name} ${x.n}`).join(' · ')}` : 'No tool calls in the audit log yet.' },
+    { label: 'Guardrails', value: `${tools.blocked} blocked`, icon: tools.blocked ? 'shield' : '', tone: 'text-warning', sub: `${tools.askedYou} needed your OK${tools.youSaidNo ? ` (${tools.youSaidNo} refused)` : ''} · ${tools.onYourBehalf + tools.auto} done for you`, tip: 'Blocked: calls the guard refused (posting, pushing, a write outside the worktree). Your OK: approval prompts you answered. Done for you: Agent Hub\'s own actions for this task, on your tap or by itself (a Jira move).' },
+    m.changedCode
+      ? { label: 'code-review', value: `${m.reviewRounds} round${m.reviewRounds === 1 ? '' : 's'}`, sub: [`typical ${num(ty.reviewRounds)}`, plus(a?.reviewRounds, a?.reviewRounds), m.reviewer && `by ${/opus/i.test(m.reviewer.model) ? 'Opus' : 'Sonnet'}`].filter(Boolean).join(' · '), tip: m.reviewer ? `Last round reviewed by ${/opus/i.test(m.reviewer.model) ? 'Opus' : 'Sonnet'}: ${m.reviewer.why}. Opus reviews a big change (8+ files or 300+ changed lines) or sensitive files; Sonnet the rest.` : '' }
+      : { label: 'code-review', value: 'No code change', sub: '' },
+    { label: 'QA', value: qa.label, icon: qa.icon, tone: qa.tone,
+      sub: [m.qa.runs ? `${m.qa.runs} QA agent run${m.qa.runs === 1 ? '' : 's'}` : m.qa.status && m.qa.status !== 'not-run' ? 'as the builder reported' : '', plus(a?.qaRuns, a?.qaRuns),
+        ty.qaPassed.of ? `typical: passed in ${ty.qaPassed.n} of ${ty.qaPassed.of}` : 'no QA runs this week to compare'].filter(Boolean).join(' · ') },
+    { label: 'Asked you', value: m.asked ? times(m.asked) : 'Never', sub: [`typical: ${ty.asked.n} of ${ty.asked.of} tasks asked`, a?.reports > 0 && `then ${plural(a.reports, 'report')} to you`].filter(Boolean).join(' · '), tip: m.blocked ? `It also reported blocked ${times(m.blocked)}.` : '' },
+    { label: 'Took long', value: m.tookLong.length ? `${m.tookLong.length} sign${m.tookLong.length === 1 ? '' : 's'}` : 'No', icon: m.tookLong.length ? 'hourglass_bottom' : '', tone: 'text-warning',
+      sub: [`typical: ${ty.tookLong.n} of ${ty.tookLong.of}`, m.limitPauses && `${m.limitPauses} usage-limit pause${m.limitPauses === 1 ? '' : 's'}`, m.restarts && `${m.restarts} restart${m.restarts === 1 ? '' : 's'}`].filter(Boolean).join(' · '),
+      tip: m.tookLong.join(' · ') },
+    { label: 'Start to first commit', value: m.commits ? dur(m.minutesToCommit) : m.byHand ? 'You committed' : 'No commit', sub: `typical ${dur(ty.minutesToCommit)}`, tip: m.byHand ? `${m.byHand} commit${m.byHand === 1 ? '' : 's'} made by hand, outside Agent Hub: not counted as the agent's.` : '' },
+    m.changedCode && { label: 'Review lessons', value: m.lessonsCaught?.length ? `${m.lessonsCaught.length} repeat${m.lessonsCaught.length === 1 ? '' : 's'} caught` : 'None repeated', icon: m.lessonsCaught?.length ? 'school' : '', tone: 'text-positive', sub: m.lessonsCaught?.length ? m.lessonsCaught.join(', ') : 'the diff was checked against them', tip: 'A lesson is a mistake a reviewer caught on an earlier PR. A repeat caught here was stopped before your reviewers saw it.' },
+    { label: 'Commit gate', value: m.pastGate.length ? `Overridden ${times(m.pastGate.length)}` : m.commits ? 'Kept' : '—', icon: m.pastGate.length ? 'warning' : '', tone: 'text-warning', sub: m.pastGate.length ? 'committed before code-review or QA passed' : '', tip: m.pastGate.join(' · ') }
+  ]
+  if (whole.own) out.push({ label: 'You in the chat', value: plural(a.messages, 'message'), sub: `from ${when(whole.own.at)} · not scored`, tip: 'The score covers the builder\'s own work: up to your first message in this chat, or the end of the turn you wrote in. After it the builder followed your lead, so those rounds, reports and cost are yours, not its.' })
+  const kept = out.filter(Boolean) // a cell that doesn't apply is left out
+  out.length = 0
+  out.push(...kept)
+  if (pr) {
+    out.push(pr.error
+      ? { label: `Reviewers on PR #${pr.pr}`, value: '—', sub: pr.error }
+      : { label: `Reviewers on PR #${pr.pr}`, value: `${pr.asks} change request${pr.asks === 1 ? '' : 's'}`,
+        sub: [pr.asksAfterPush != null && `${pr.asksAfterPush} after Agent Hub's push`, pr.okToMerge.length && `OK to merge from ${pr.okToMerge.join(', ')}`].filter(Boolean).join(' · ') || `${pr.comments} comment${pr.comments === 1 ? '' : 's'}`,
+        tip: `Comments by ${pr.reviewers.join(', ') || 'nobody yet'} that ask for a change, read from Bitbucket. After the push: asked after Agent Hub's first commit, so a fix that did not satisfy them.` })
+  }
+  const cm = m.jira.comments || []
+  if (m.jira.moves.length || m.jira.logged.length || cm.length) {
+    const said = cm.length && `${cm.length} comment${cm.length === 1 ? '' : 's'}`
+    out.push({ label: 'Jira', value: m.jira.moves.length ? `Moved to ${m.jira.moves.at(-1).to}` : m.jira.logged.length ? `Logged ${m.jira.logged.join(' + ')}` : `${said} posted`,
+      sub: [m.jira.moves.length > 1 && `via ${m.jira.moves.slice(0, -1).map(x => x.to).join(', ')}`, m.jira.moves.length && m.jira.logged.length && `logged ${m.jira.logged.join(' + ')}`, (m.jira.moves.length || m.jira.logged.length) && said].filter(Boolean).join(' · '),
+      tip: [m.jira.moves.map(x => `${x.to}${x.auto ? ' (automatic)' : ' (your tap)'}`).join(' → '),
+        ...cm.map((c, i) => `Comment ${i + 1}${c.mentions.length ? `, mentioning ${c.mentions.join(', ')}` : ''}: ${c.url}`)].filter(Boolean).join('\n') })
+  }
+  return out
+})
 const fail = e => $q.notify({ type: 'negative', message: e.message, timeout: 8000 })
 const done = m => m && $q.notify({ type: 'positive', message: m })
 
@@ -298,8 +465,12 @@ async function bringLocal (stash = false) {
 function sendReply () {
   const a = t.value.ask
   $q.dialog({
-    title: `Send to ${a.from}`,
-    message: `In Google Chat, ${a.dm ? 'in your direct messages' : `in its thread in ${a.spaceName || 'the space'}`}, as you. Edit it first if you like.`,
+    title: a.triage ? `Comment on ${a.jira.key}` : `Send to ${a.from}`,
+    message: a.triage
+      ? `As a comment on ${a.jira.key} in Jira, as you. Edit it first if you like.`
+      : a.jira
+      ? `As a comment on ${a.jira.key} in Jira, as you, mentioning ${a.from} so Jira notifies them. Edit it first if you like.`
+      : `In Google Chat, ${a.dm ? 'in your direct messages' : `in its thread in ${a.spaceName || 'the space'}`}, as you. Edit it first if you like.`,
     prompt: { model: r.value.reply, type: 'textarea', outlined: true, dense: true, autogrow: true },
     cancel: { flat: true, noCaps: true },
     ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Send' }
@@ -319,6 +490,19 @@ function startBuilder (mode) {
     cancel: { flat: true, noCaps: true },
     ok: { unelevated: true, noCaps: true, color: 'primary', label: 'Start builder' }
   }).onOk(ticket => act('builder', 'builder', { ticket: String(ticket || '').trim(), mode }))
+}
+
+// a question about one of the user's open PRs: the work goes on that PR's own branch, in its chat and worktree
+function startOnPr () {
+  const p = r.value.pr
+  $q.dialog({
+    title: r.value.merge ? `Merge develop into PR #${p.id}?` : `Work on PR #${p.id}?`,
+    message: r.value.merge
+      ? `Agent Hub merges develop into ${p.branch} in the PR's own worktree. No conflicts: the merge waits for your Ship. Conflicts: a builder resolves them, runs code-review and QA, and the merge commit waits for your Ship. Nothing is pushed before that.`
+      : `A builder works on ${p.branch}, in PR #${p.id}'s own chat and worktree, starting from what the answer agent found. Nothing is committed or pushed before your Ship.`,
+    cancel: { flat: true, noCaps: true },
+    ok: { unelevated: true, noCaps: true, color: 'primary', label: r.value.merge ? 'Merge develop' : 'Start builder' }
+  }).onOk(() => act('builder', 'builder', { pr: p.id }))
 }
 
 function removeWorktree () {
@@ -370,3 +554,20 @@ function close () {
   }).onOk(() => act('close', 'close'))
 }
 </script>
+
+<style scoped>
+/* the scorecard: one cell per number, two across on a phone, four on a wider screen */
+.ah-score { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+@media (min-width: 600px) { .ah-score { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.ah-score-cell { min-width: 0; padding: 6px 10px; border-radius: 10px; background: var(--ah-surface); border: 1px solid var(--ah-border); }
+/* the score: a number with its grade (the word carries it, the colour only helps), and one bar per part */
+.ah-score-num { flex: none; min-width: 46px; height: 46px; padding: 0 6px; border-radius: 12px; display: grid; place-items: center; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--ah-surface); border: 1px solid var(--ah-border); }
+.ah-score-num.is-great { color: var(--q-positive); }
+.ah-score-num.is-good { color: var(--ah-link); }
+.ah-score-num.is-fair { color: var(--q-warning); }
+.ah-score-num.is-poor { color: var(--q-negative); }
+.ah-part-bar { flex: none; width: 56px; height: 6px; border-radius: 3px; background: var(--ah-border); overflow: hidden; }
+.ah-part-bar i { display: block; height: 100%; border-radius: 3px; background: var(--ah-ramp); }
+.ah-score-cell:focus-visible { outline: 2px solid var(--q-primary); outline-offset: 1px; }
+.ah-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+</style>

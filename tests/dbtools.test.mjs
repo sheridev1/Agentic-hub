@@ -17,11 +17,11 @@ fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({
     'C:/work/web-app': {}
   }
 }))
-process.env.USERPROFILE = home
+process.env.USERPROFILE = process.env.HOME = home // Windows and macOS
 const { mcpServersFor, isDatabase, dbQueryTool } = await server('dbtools.js')
 
 test('the servers come from user scope and every entry for the repo, whatever its case', () => {
-  const s = mcpServersFor('C:\\Work\\web-app')
+  const s = mcpServersFor(process.platform === 'win32' ? 'C:\\Work\\web-app' : 'C:/Work/web-app')
   assert.deepEqual(Object.keys(s).sort(), ['playwright', 'postgres', 'postgres_fams_prod', 'ppl', 'staging'])
   assert.equal(isDatabase(s.postgres), true)
   assert.equal(isDatabase(s.playwright), false)

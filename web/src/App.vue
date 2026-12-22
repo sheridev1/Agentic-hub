@@ -14,6 +14,7 @@
             </div>
           </q-toolbar-title>
           <span v-if="!state.connected" class="ah-pill is-error q-mr-sm"><q-icon name="cloud_off" size="14px" />Reconnecting</span>
+          <q-btn flat round dense icon="dashboard" aria-label="Tickets dashboard" @click="go('#/tickets')"><q-tooltip>Tickets</q-tooltip></q-btn>
           <q-btn flat round dense icon="task_alt" aria-label="Tasks" @click="go('#/tasks')">
             <q-badge v-if="waitingTasks" color="warning" floating rounded>{{ waitingTasks }}</q-badge>
             <q-tooltip>Tasks</q-tooltip>
@@ -30,6 +31,7 @@
               <q-list style="min-width: 220px">
                 <q-item clickable @click="turnOnPush"><q-item-section avatar><q-icon name="notifications" /></q-item-section><q-item-section>Enable notifications</q-item-section></q-item>
                 <q-item clickable @click="testPush"><q-item-section avatar><q-icon name="campaign" /></q-item-section><q-item-section>Send test notification</q-item-section></q-item>
+                <q-item clickable @click="go('#/tickets')"><q-item-section avatar><q-icon name="dashboard" /></q-item-section><q-item-section>Tickets</q-item-section></q-item>
                 <q-item clickable @click="go('#/tasks')"><q-item-section avatar><q-icon name="task_alt" /></q-item-section><q-item-section>Tasks</q-item-section></q-item>
                 <q-item clickable @click="go('#/team')"><q-item-section avatar><q-icon name="groups" /></q-item-section><q-item-section>Team</q-item-section></q-item>
                 <q-item clickable @click="go('#/mcp')"><q-item-section avatar><q-icon name="power" /></q-item-section><q-item-section>MCP servers</q-item-section></q-item>
@@ -54,6 +56,7 @@
         <audit-page v-else-if="state.route.name === 'audit'" />
         <mcp-page v-else-if="state.route.name === 'mcp'" />
         <tasks-page v-else-if="state.route.name === 'tasks'" />
+        <tickets-page v-else-if="state.route.name === 'tickets'" />
         <home-page v-else />
       </q-page-container>
     </template>
@@ -77,6 +80,7 @@ import LoginPage from './components/LoginPage.vue'
 import NeedsYouPage from './components/NeedsYouPage.vue'
 import TasksPage from './components/TasksPage.vue'
 import TeamPage from './components/TeamPage.vue'
+import TicketsPage from './components/TicketsPage.vue'
 import { ROLES, WATCH, api, chatById, connect, enablePush, go, modelLabel, needsYouCount, refresh, state, tasksWaitingCount } from './store.js'
 
 const $q = useQuasar()
@@ -91,7 +95,8 @@ const title = computed(() => ({
   team: 'Team',
   audit: 'Audit log',
   mcp: 'MCP servers',
-  tasks: 'Tasks'
+  tasks: 'Tasks',
+  tickets: 'Tickets'
 })[state.route.name] || 'Agent Hub')
 
 const STATUS = { running: 'Working…', waiting: 'Waiting for you', error: 'Error', idle: '' }

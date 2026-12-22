@@ -47,7 +47,7 @@
   "schedules": [],
   "prWatch": { "repo": "web-app", "intervalMinutes": 5, "roles": ["author"], "model": "claude-sonnet-5-5" },
   "pipelineWatch": { "repo": "web-app", "intervalMinutes": 3, "roles": ["author"], "model": "claude-haiku-5-5", "autoResume": true, "previewUrl": "https://{ticket}.preview.fams.dev", "stuckMinutes": 45 },
-  "ppl": { "path": "C:/Users/sheri/Projects/ppl-mcp/index.js", "location": "2" },
+  "ppl": { "path": "~/Projects/ppl-mcp/index.js", "location": "2" },
   "chrome": {
     "enabled": true,
     "kinds": ["brain-builder", "brain-qa", "chat", "task"],
@@ -60,6 +60,7 @@
     "model": "claude-opus-5-5",
     "prComments": true,
     "aiReady": true,
+    "assigned": true,
     "jiraEveryMinutes": 5,
     "maxRounds": 3,
     "subagentModel": "sonnet",

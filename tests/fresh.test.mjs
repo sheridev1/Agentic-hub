@@ -54,8 +54,8 @@ test('inside the hour, below the size, or not a builder: the same session carrie
 
 test('a chat from before sizes were recorded is measured from the end of its session file', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-hub-home-'))
-  const was = process.env.USERPROFILE
-  process.env.USERPROFILE = home
+  const { USERPROFILE, HOME } = process.env
+  process.env.USERPROFILE = process.env.HOME = home // Windows and macOS
   try {
     const dir = path.join(home, '.claude', 'projects', 'C--tmp-agent-hub-fresh-wt')
     fs.mkdirSync(dir, { recursive: true })
@@ -66,5 +66,7 @@ test('a chat from before sizes were recorded is measured from the end of its ses
       JSON.stringify({ type: 'user', timestamp: at, message: { content: 'x' } })
     ].join('\n'))
     assert.deepEqual(agent.contextOf('c-file'), { tokens: 245_010, at: Date.parse(at) })
-  } finally { process.env.USERPROFILE = was }
+  } finally {
+    for (const [k, v] of Object.entries({ USERPROFILE, HOME })) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+  }
 })

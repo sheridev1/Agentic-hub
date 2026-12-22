@@ -56,22 +56,23 @@
       </div>
 
       <div class="ah-composer q-px-sm q-pt-sm ah-safe-bottom">
-        <div v-if="images.length" class="row q-gutter-xs q-mb-xs" style="max-width: 820px; margin: 0 auto">
+        <div v-if="images.length || uploads.length" class="row items-center q-gutter-xs q-mb-xs" style="max-width: 820px; margin: 0 auto">
           <div v-for="(img, i) in images" :key="i" class="relative-position">
             <img :src="img.preview" alt="Attached image" style="width: 56px; height: 56px; object-fit: cover; border-radius: 12px">
             <q-btn round dense size="xs" icon="close" color="dark" class="absolute-top-right" aria-label="Remove image" @click="images.splice(i, 1)" />
           </div>
+          <q-chip v-for="(f, i) in uploads" :key="`f${i}`" removable dense icon="description" :label="`${f.name} · ${fileSize(f.size)}`" style="max-width: 260px" :aria-label="`Attached file ${f.name}`" @remove="uploads.splice(i, 1)" />
         </div>
         <div class="row items-end no-wrap q-gutter-x-sm" style="max-width: 820px; margin: 0 auto">
           <div class="ah-composer-box col row items-end no-wrap">
-            <q-btn flat round dense icon="add_photo_alternate" class="text-muted q-mb-xs" aria-label="Attach image" :disable="images.length >= 4" @click="fileInput.click()" />
+            <q-btn flat round dense icon="attach_file" class="text-muted q-mb-xs" aria-label="Attach photos or files" @click="fileInput.click()" />
             <q-input v-model="text" type="textarea" autogrow dense borderless class="col" :placeholder="task ? 'Ask the builder, or type: commit and push · post the reply' : WATCH[chat.kind]?.placeholder || 'Message'" :input-style="{ maxHeight: '30vh', padding: '8px 4px' }" enterkeyhint="send" v-on="enter" />
             <q-btn v-if="SR" flat round dense :icon="listening ? 'mic' : 'mic_none'" :class="listening ? 'text-negative' : 'text-muted'" class="q-mb-xs" aria-label="Dictate" @click="dictate" />
           </div>
           <q-btn v-if="chat.status === 'running' || chat.status === 'waiting'" round unelevated color="negative" icon="stop" aria-label="Stop" class="q-mb-xs" @click="stop" />
-          <q-btn round unelevated color="primary" icon="arrow_upward" aria-label="Send" class="q-mb-xs" :disable="!text.trim()" :loading="sending" @click="send" />
+          <q-btn round unelevated color="primary" icon="arrow_upward" aria-label="Send" class="q-mb-xs" :disable="!text.trim() && !images.length && !uploads.length" :loading="sending" @click="send" />
         </div>
-        <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="addImages">
+        <input ref="fileInput" type="file" multiple hidden @change="addFiles">
       </div>
 
       <diff-dialog v-model="showDiff" :chat-id="chat.id" />
@@ -137,6 +138,7 @@ const scroller = ref(null)
 const fileInput = ref(null)
 const text = ref('')
 const images = ref([])
+const uploads = ref([]) // files that are not photos (PDF, sheet, document, log): the server saves them for the agent
 const sending = ref(false)
 const loading = ref(!state.items[props.chatId])
 const listening = ref(false)
@@ -184,17 +186,25 @@ async function reconnect (name) {
 }
 
 async function send () {
-  const body = { text: text.value.trim(), images: images.value.map(({ mediaType, data }) => ({ mediaType, data })) }
-  if (!body.text) return
+  const body = {
+    text: text.value.trim(),
+    images: images.value.map(({ mediaType, data }) => ({ mediaType, data })),
+    files: uploads.value.map(({ name, mediaType, data }) => ({ name, mediaType, data }))
+  }
+  if (!body.text && !body.images.length && !body.files.length) return
+  const kept = { images: images.value, uploads: uploads.value }
   sending.value = true
   text.value = ''
   images.value = []
+  uploads.value = []
   try {
     await api(`/api/chats/${props.chatId}/messages`, { method: 'POST', body })
     atBottom = true
     toBottom()
   } catch (e) {
     text.value = body.text
+    images.value = kept.images
+    uploads.value = kept.uploads
     fail(e)
   } finally {
     sending.value = false
@@ -216,14 +226,36 @@ async function toImage (file) {
   return { mediaType: 'image/jpeg', data: url.split(',')[1], preview: url }
 }
 
-async function addImages (e) {
-  const files = [...e.target.files].slice(0, 4 - images.value.length)
+const MAX_IMAGES = 4
+const MAX_FILES = 10
+const MAX_FILE_MB = 25
+const fileSize = n => n < 1024 ** 2 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`
+const toBase64 = file => new Promise((resolve, reject) => {
+  const r = new FileReader()
+  r.onload = () => resolve(String(r.result).split(',')[1] || '')
+  r.onerror = () => reject(r.error)
+  r.readAsDataURL(file)
+})
+
+// Photos go to the agent as images (scaled down, up to 4). Anything else, or a photo past the fourth or one this
+// browser cannot draw (HEIC, SVG), goes as a file that the server saves for the agent to open.
+async function addFiles (e) {
+  const picked = [...e.target.files]
   e.target.value = ''
-  try {
-    images.value.push(...await Promise.all(files.map(toImage)))
-  } catch {
-    fail(new Error('Could not read that image'))
+  const skipped = []
+  for (const file of picked) {
+    if (file.type.startsWith('image/') && images.value.length < MAX_IMAGES) {
+      try { images.value.push(await toImage(file)); continue } catch { /* not drawable here: send it as a file */ }
+    }
+    if (uploads.value.length >= MAX_FILES) { skipped.push(`${file.name} (${MAX_FILES} files at most)`); continue }
+    if (file.size > MAX_FILE_MB * 1024 ** 2) { skipped.push(`${file.name} (over ${MAX_FILE_MB} MB)`); continue }
+    try {
+      uploads.value.push({ name: file.name, mediaType: file.type || 'application/octet-stream', size: file.size, data: await toBase64(file) })
+    } catch {
+      skipped.push(`${file.name} (could not be read)`)
+    }
   }
+  if (skipped.length) fail(new Error(`Not attached: ${skipped.join(', ')}`))
 }
 
 function dictate () {

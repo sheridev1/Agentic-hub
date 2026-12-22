@@ -127,14 +127,34 @@
         </div>
       </template>
 
+      <!-- end of day: the notebook tomorrow starts from; Update writes it again from Jira and the task chats as they are now -->
+      <div v-if="d.wrapup" class="ah-today-section column q-gutter-y-sm">
+        <div class="row items-center no-wrap q-gutter-x-sm">
+          <div class="col ah-label">End of day · {{ clock(d.wrapup.at) }}{{ d.wrapup.updates ? ` · updated ${d.wrapup.updates === 1 ? 'once' : `${d.wrapup.updates} times`}` : '' }}</div>
+          <q-btn flat dense no-caps size="sm" icon="refresh" :label="updating ? 'Updating…' : 'Update'" :loading="saving === 'wrap'" :disable="updating || busy" @click="updateWrap">
+            <q-tooltip max-width="280px">Write it again from Jira and the task chats as they are now, for what you finished or changed since. The PPL end of day is redrafted only if it wasn't posted.</q-tooltip>
+          </q-btn>
+        </div>
+        <div v-if="updating" class="text-caption text-muted row items-center q-gutter-x-xs"><q-spinner size="12px" /><span>The Brain is reading Jira and the task chats again…</span></div>
+        <div class="ah-grid">
+          <div v-for="g in wrapGroups" :key="g.label" class="column q-gutter-y-xs">
+            <div class="text-caption text-weight-medium">{{ g.label }} · {{ g.items.length }}</div>
+            <div v-for="(x, i) in g.items" :key="i" class="text-body2 ah-line ah-clamp3" :title="x">{{ x }}</div>
+          </div>
+        </div>
+      </div>
+
       <!-- footer -->
       <div class="ah-today-foot row items-center q-gutter-sm">
-        <q-btn v-if="proposed.length" unelevated rounded no-caps color="primary" icon="play_arrow" :label="`Approve plan · ${proposed.length} item${proposed.length === 1 ? '' : 's'}`" :loading="saving" @click="goAll" />
+        <q-btn v-if="proposed.length" unelevated rounded no-caps color="primary" icon="play_arrow" :label="`Approve plan · ${proposed.length} item${proposed.length === 1 ? '' : 's'}`" :loading="saving === true" @click="goAll" />
         <q-btn v-if="needs" outline rounded no-caps color="primary" icon="inbox" :label="`Needs you · ${needs}`" @click="go('#/needs')" />
         <q-space />
         <q-btn v-if="d.brainChatId" flat dense no-caps class="ah-ghost" icon="forum" label="Brain chat" @click="go(`#/chat/${d.brainChatId}`)" />
         <q-btn flat dense no-caps class="ah-ghost" icon="groups" label="Team" @click="go('#/team')" />
-        <q-btn v-if="d.plan && !busy && d.stage !== 'wrapped'" flat dense no-caps class="ah-ghost" icon="bedtime" label="Wrap up" :loading="saving" @click="wrapUp" />
+        <q-btn v-if="d.plan && !busy && d.stage !== 'wrapped'" flat dense no-caps class="ah-ghost" icon="refresh" label="Update plan" :loading="saving === true" @click="startAgain">
+          <q-tooltip max-width="280px">Gather again from Jira, Bitbucket, git and the task chats, and plan again. Approved and finished work stays; unsent drafts are redrafted.</q-tooltip>
+        </q-btn>
+        <q-btn v-if="d.plan && !busy && d.stage !== 'wrapped'" flat dense no-caps class="ah-ghost" icon="bedtime" label="Wrap up" :loading="saving === true" @click="wrapUp" />
       </div>
     </template>
   </div>
@@ -143,7 +163,7 @@
 <script setup>
 import { useQuasar } from 'quasar'
 import { computed, ref } from 'vue'
-import { STAGES, ago, api, askReason, go, needsYouCount, prTitle, state } from '../store.js'
+import { STAGES, ago, api, askReason, go, needsYouCount, now, prTitle, state } from '../store.js'
 import FactLinks from './FactLinks.vue'
 
 const $q = useQuasar()
@@ -188,8 +208,8 @@ const line = computed(() => {
 const duration = m => m >= 60 ? `${Math.round(m / 30) / 2} h` : `${m} min`
 
 const fail = e => $q.notify({ type: 'negative', message: e.message })
-async function call (url, body) {
-  saving.value = true
+async function call (url, body, key = true) {
+  saving.value = key
   try {
     state.brain = await api(url, { method: 'POST', body: body ?? {} })
   } catch (e) {
@@ -202,6 +222,15 @@ const toggle = enabled => call('/api/brain', { enabled })
 const startAgain = () => call('/api/brain/start')
 const goAll = () => call('/api/brain/go')
 const wrapUp = () => call('/api/brain/wrapup')
+const updateWrap = () => call('/api/brain/wrapup/update', {}, 'wrap')
+// the end of day as written (and updated): the groups that have something in them
+const updating = computed(() => !!d.value?.updatingAt && now.value - d.value.updatingAt < 10 * 60e3)
+const wrapGroups = computed(() => {
+  const w = d.value?.wrapup || {}
+  return [['Done', w.done], ['In progress', w.inProgress], ['Blocked', w.blocked], ['Promises', w.promises], ['Tomorrow', w.tomorrow]]
+    .filter(([, items]) => items?.length).map(([label, items]) => ({ label, items }))
+})
+const clock = ts => ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
 const drop = t => askReason($q, { title: 'Drop this task?', message: t.title, ok: 'Drop', color: 'negative' },
   reason => call(`/api/brain/tasks/${t.id}/drop`, { reason }))
 function stopWorking () {
@@ -242,5 +271,6 @@ const openTask = id => {
 .ah-task:hover { background: var(--ah-surface); }
 .ah-link-row { color: inherit; text-decoration: none; padding: 6px 8px; margin: 0 -8px; border-radius: 10px; }
 .ah-link-row:hover { background: var(--ah-surface); }
+.ah-clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .ah-clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 </style>

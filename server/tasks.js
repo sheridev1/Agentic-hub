@@ -1,6 +1,7 @@
 // The task flow: one chat and one worktree per task, up to `slots` builders at once.
 //   - New review comments on the user's open PRs start a task by themselves (the PR watcher's review_comments).
 //   - Tickets newly assigned to the user wait for Start, except ones labelled ai-ready, which start by themselves.
+//     With tasks.assigned on (for a demo, 2026-12-14), every ticket newly assigned to the user starts by itself.
 //   - A question someone asks the user in Google Chat goes to the answer agent first (see "asks"), not a builder.
 // The builder checks each point, fixes the real ones, runs code-review and the qa agent, and stops before committing.
 // Commit & push, Post reply and Open PR are done here, in code, only when the user taps them or types them in that
@@ -15,7 +16,13 @@ import * as agent from './agent.js'
 import * as bitbucket from './bitbucket.js'
 import * as L from './brain/lessons.js'
 import { CHROME_NOTE } from './brain/prompts.js'
-import { config, root } from './config.js'
+import { DONE_DAYS } from './board.js'
+import { config, dataDir, root } from './config.js'
+import * as attach from './files.js'
+import * as score from './scorecard.js'
+import * as poster from './poster.js'
+import * as mentions from './mentions.js'
+import * as triage from './triage.js'
 import * as git from './git.js'
 import * as jira from './jira.js'
 import { notify } from './notify.js'
@@ -31,6 +38,7 @@ const cfg = {
   model: config.brain?.models?.builder || 'claude-opus-5-5',
   prComments: true, // new review comments start a task by themselves
   aiReady: true, // tickets labelled ai-ready start by themselves
+  assigned: false, // every ticket newly assigned to the user starts by itself, labelled or not (on for the demo)
   jiraEveryMinutes: 5,
   maxRounds: 3,
   prReviewers: [],
@@ -53,6 +61,9 @@ const cfg = {
   askMaxTurns: 40, // steps per turn; it hands back "needs a builder" when that is not enough
   askSlots: 1, // questions answered at once, beside the builders' slots
   askMcp: ['staging', 'postgres', 'postgres_fams_prod'], // databases it may read (one SELECT at a time)
+  // a Jira comment that mentions the user, on any ticket, goes to the answer agent (mentions.js)
+  jiraMentions: true,
+  mentionsEveryMinutes: 5,
   ...config.tasks
 }
 const repo = config.repos.find(r => r.name === (cfg.repo || config.prWatch.repo)) || config.repos[0]
@@ -110,6 +121,7 @@ function gate (t) {
   const changedAt = chat?.codeChangedAt || 0
   if ((t.reportedAt || 0) < changedAt) return { ok: false, why: 'The code changed after the builder\'s last report; it must review, test and report again' }
   if ((chat?.reviewedAt || 0) < changedAt) return { ok: false, why: 'code-review has not run since the last code change', force: true }
+  if ((chat?.lessonsAt || 0) < changedAt) return { ok: false, why: 'The review lessons were not checked since the last code change', force: true }
   if ((chat?.qaAt || 0) < changedAt) return { ok: false, why: 'The qa agent has not run since the last code change', force: true }
   const qa = r.qa?.status || 'not-run'
   if (qa !== 'passed' && !(qa === 'not-run' && !changedAt)) return { ok: false, why: `QA ${qa}${r.qa?.summary ? `: ${r.qa.summary}` : ''}`, force: true }
@@ -129,7 +141,7 @@ function phaseOf (tool, input = {}) {
   if (/^mcp__(postgres|staging)/.test(tool) || /^mcp__(tasks|brain)__db_query$/.test(tool)) return 'Querying the database'
   if (/^mcp__(playwright|claude-in-chrome)__/.test(tool)) return 'Checking in the browser'
   if (tool === 'Bash' && /\b(jest|vitest|npm\s+(run\s+)?test|eslint|prettier|lint)\b/.test(input.command || '')) return 'Running tests and lint'
-  if (/^(Read|Grep|Glob)$/.test(tool) || tool === 'mcp__tasks__jira_issue') return 'Reading'
+  if (/^(Read|Grep|Glob)$/.test(tool) || /^mcp__tasks__jira_(issue|attachments)$/.test(tool)) return 'Reading'
   return null
 }
 function setPhase (t, phase) {
@@ -164,6 +176,7 @@ const view = ({ runComments, newComments, ...t }) => ({
   costUsd: Math.round((agent.getChat(t.chatId)?.costUsd || t.costUsd || 0) * 100) / 100,
   canTellTeam: !!t.pr && !t.toldTeamAt && fs.existsSync(cfg.teamWebhookFile),
   merge: mergeState(t),
+  mergePending: !!(t.mergeCommit && !t.mergeCommit.pushed),
   ticketKey: ticketOf(t),
   jira: jira.hasToken()
 })
@@ -178,9 +191,10 @@ export function status () {
     slots: cfg.slots,
     minFreeGb: cfg.minFreeGb,
     freeGb: Math.round(freeGb() * 10) / 10,
-    autoStart: { prComments: cfg.prComments, aiReady: cfg.aiReady },
+    autoStart: { prComments: cfg.prComments, aiReady: cfg.aiReady, assigned: !!cfg.assigned },
     browser: { chatId: b.chatId, title: b.chatId ? title(b.chatId) : '', since: b.since, waiting: b.waiting.map(title) },
-    tasks: st.tasks.slice(0, 80).map(view),
+    // the newest 80, and every older task that is not finished: a chat finds its card (Ship) in this list
+    tasks: st.tasks.filter((t, i) => i < 80 || !['done', 'closed'].includes(t.status)).map(view),
     queue: queueOrder().map(t => t.id), // the order queued tasks will run in
     tickets: st.tickets.map(k => ({ ...k, taskId: open.get(k.key) || '', pr: openPrFor(k.key, prs) })),
     ticketsAt: st.ticketsAt,
@@ -189,19 +203,30 @@ export function status () {
   }
 }
 
+// What the tickets dashboard is built from (board.js): the user's Jira tickets, open and lately done, and every task
+export const boardData = () => ({
+  tickets: st.tickets,
+  done: st.doneTickets || [],
+  tasks: st.tasks.map(view),
+  ticketsAt: st.ticketsAt,
+  ticketsError: st.ticketsError,
+  jira: jira.hasToken()
+})
+
 // ---------- the builder's session ----------
 
 const TASK_NOTE = `You are a builder in Agent Hub's task flow. You work on one task in this chat and this git worktree. The user reads this chat on their phone and decides everything that leaves this machine.
 
 Rules:
-- Never commit, stash or push, never post to Bitbucket, never change Jira, never message anyone: the system blocks these. Agent Hub commits exactly the files you list in report_result, pushes, posts your reply drafts and opens PRs, but only when the user taps the button or types it in this chat.
+- Never commit, stash or push, never post to Bitbucket, never message anyone: the system blocks these. Agent Hub commits exactly the files you list in report_result, pushes, posts your reply drafts and opens PRs, but only when the user taps the button or types it in this chat.
+- Jira: Agent Hub moves a code ticket along by itself (In Progress when you start, Preview Testing when the PR is up, Develop Testing after the merge), and Jira logs a commit's #time when it is pushed. For work that ends without a PR (a data change, a config, an investigation), when it is done: move the ticket to the status the team expects next with jira_move, and log the time it took with jira_log_time, once. When the ticket needs a comment for the team (what was done, a question for the reporter, a heads-up to someone), post it with jira_comment: write @Name where someone should be notified and list the name in mention. A poster agent checks it and posts it exactly as written. All three act as the user, under their name, so do them yourself instead of asking the user to, and never tell the user to post a comment you could post. Tell them in your report what you moved, logged and posted.
 - node_modules is already installed here (a link to a shared install). Never run npm ci or npm install.
 - Before each phase (reading code, writing code, querying the database), check the available skills and invoke every one that fits (fams-frontend, fams-framework, fams-database and the rest), and follow it. Search inside the folder you need, not the whole repo, and keep tool output short (tail, grep).
 - Before you report a code change as ready, both of these must have run after your last code change, in this order. Agent Hub checks it, and Commit & push stays off until they have:
-  1. The code-review skill (Skill code-review with args "medium") on your uncommitted diff, also checked against the review lessons for the files you changed: run node "${path.join(root, 'scripts', 'lessons.mjs').split(path.sep).join('/')}" --diff . and pass what it prints to the review (a repeat of any lesson is a finding). Fix every "must fix" and "could break" finding, then run it again. Do not change code for a "check intent" finding or a design question: put it to the user (a your-call point, or status question). A suggestion to add a test is not a reason for another round: add the test if it is cheap, without running code-review again for a test-only change.
+  1. The code-review skill (Skill code-review with args "medium") on your uncommitted diff, also checked against the review lessons for the files you changed: run node "${path.join(root, 'scripts', 'lessons.mjs').split(path.sep).join('/')}" --diff . and pass what it prints to the review (a repeat of any lesson is a finding). Agent Hub checks that it ran after your last code change, as it does for code-review. In report_result, list in review.lessons the ids of the lessons the review caught as repeated. Fix every "must fix" and "could break" finding, then run it again. Do not change code for a "check intent" finding or a design question: put it to the user (a your-call point, or status question). A suggestion to add a test is not a reason for another round: add the test if it is cheap, without running code-review again for a test-only change.
   2. The qa agent (Agent tool, subagent_type "qa"), once, at the end, after code-review is clean: not after each fix. Give it a short brief: the changed files, the points or acceptance criteria, and what to check. Tell it that the dev servers on localhost:3000 and :5173 run the user's main checkout, not this worktree. For a frontend change it starts this worktree's own Vite with one command, node "${path.join(root, 'scripts', 'qa-worktree.mjs').split(path.sep).join('/')}" start <this worktree's path>, which prints the port and the Playwright route that sends the app's :5173 requests there (no route = the BEFORE pass), and stops it afterwards with the same command and stop. Its saved "Worktree A/B UI pass" memory covers the rest; it should not build its own setup. For a small frontend-only change that a unit test covers (the test fails on the old code and passes on the fix), tell it to run lint, the relevant tests and the tiers that need no browser, and to skip the browser pass; run the browser pass when the ticket is about what the screen shows or does and no test covers it. When QA fails, fix it and run code-review and qa again, because the fix is new code. A failure your change did not cause (the unchanged code fails the same way) is pre-existing: show the proof and do not fix it. QA that could not run (no dev server, no database) is blocked, never passed.
   Only source files in this worktree count as code changes: tests, docs and files elsewhere (scratch scripts, screenshots) do not. At most ${cfg.maxRounds} rounds of fix, review and QA. Then stop with status blocked: what still fails and what you tried.
-- Sub-agents here run on Sonnet. There are no claude.ai connectors in this session: read Jira with jira_issue, and open a Figma link in the user's Chrome (Claude in Chrome) to look at a design.
+- Sub-agents here run on Sonnet. There are no claude.ai connectors in this session: read Jira with jira_issue, and a ticket's attachments (screenshots, PDFs, spreadsheets) with jira_attachments, which saves them for the Read tool. Open a Figma link in the user's Chrome (Claude in Chrome) to look at a design.
 - Databases: one tool, db_query (database + one read-only SELECT), in place of the mcp__postgres_*__query and mcp__staging__query tools; a database starts on its first query. Tell the qa agent to use db_query too. Its Playwright tools are added when it starts.
 - End every turn in which you changed code, or were asked to, with report_result. It replaces your previous report, so it covers everything in this task not yet committed or replied to.
 - Reply drafts are in the user's voice: short, specific and polite, one per review comment, with no mention of AI. Write {commit} where the commit hash goes; Agent Hub fills it in.
@@ -209,8 +234,11 @@ Rules:
 ${CHROME_NOTE}`
 
 const jiraTools = () => !jira.hasToken() ? [] : [
-  tool('jira_issue', 'Read one Jira issue, read-only and as the user: fields, description, links and the last comments.', { key: z.string(), comments: z.number().optional() },
+  tool('jira_issue', 'Read one Jira issue, read-only and as the user: fields, description, links, the list of attachments and the last comments.', { key: z.string(), comments: z.number().optional() },
     async a => { try { return text(await jira.issueText(a.key, Math.min(a.comments || 8, 20))) } catch (e) { return failed(e.message) } }),
+  tool('jira_attachments', 'Save a Jira issue\'s attachments (screenshots, PDFs, spreadsheets, documents) on this machine, read-only and as the user, and get each file\'s path to open with the Read tool. All of them, or only the file names you give.',
+    { key: z.string(), names: z.array(z.string()).optional().describe('only these attachments, by file name; all when left out') },
+    async a => { try { return text(attach.attachmentsText(a.key.toUpperCase(), await attach.jiraAttachments(a.key, { names: a.names }))) } catch (e) { return failed(e.message) } }),
   tool('jira_search', 'Search Jira with JQL, read-only and as the user. One line per issue.', { jql: z.string(), max: z.number().optional() },
     async a => {
       try {
@@ -233,13 +261,30 @@ const REPORT = {
     options: z.array(z.string().max(80)).max(4).optional().describe('for a your-call point: 2 to 4 short answers the user can tap, your recommended one first')
   })).describe('one per review comment point, acceptance criterion or finding'),
   files: z.array(z.string()).optional().describe('every file you changed, relative to the worktree root: exactly what Agent Hub will commit'),
-  review: z.object({ ran: z.boolean(), summary: z.string() }).optional().describe('the code-review skill\'s result'),
+  review: z.object({
+    ran: z.boolean(),
+    summary: z.string(),
+    lessons: z.array(z.string()).optional().describe('the ids of review lessons ([abc123] in the lessons list) that this diff repeated and the review caught, fixed or not; empty when none')
+  }).optional().describe('the code-review skill\'s result'),
   qa: z.object({ status: z.enum(['passed', 'failed', 'blocked', 'not-run']), summary: z.string() }).optional().describe('the qa agent\'s result'),
   replies: z.array(z.object({ commentId: z.number().optional().describe('the comment to reply to; none for a general PR comment'), text: z.string() })).optional().describe('reply drafts for PR review comments'),
   commitMessage: z.string().optional(),
   prTitle: z.string().optional().describe('for a ticket: tenant=<tenant> plus the commit message'),
   prDescription: z.string().optional().describe('for a ticket: what changed and why, how it was tested, the ticket link'),
   question: z.string().optional().describe('for status question: the question, with the options')
+}
+
+// A lesson the review caught in this task's diff counts once per task (L.caught). Next to how often its mistake still
+// reached a reviewer (hits), that shows whether the lesson works. Unknown ids are left out.
+const LESSONS_CLI = path.join(root, 'scripts', 'lessons.mjs').split(path.sep).join('/')
+function countCatches (t, ids = []) {
+  const known = new Set(L.all().map(l => l.id))
+  const fresh = [...new Set((ids || []).map(x => String(x).replace(/[[\]\s]/g, '')))].filter(id => known.has(id) && !(t.lessonCatches || []).includes(id))
+  if (!fresh.length) return []
+  L.caught(fresh)
+  ;(t.lessonCatches ||= []).push(...fresh)
+  log(t, `code-review caught ${fresh.length === 1 ? 'a repeat of lesson' : `repeats of ${fresh.length} lessons:`} ${fresh.join(', ')}`)
+  return fresh
 }
 
 export async function onReport (chat, a) { // the builder's report_result (exported for tests)
@@ -253,6 +298,7 @@ export async function onReport (chat, a) { // the builder's report_result (expor
   const changedAt = c?.codeChangedAt || 0
   if (a.status === 'ready' && files.length) {
     if ((c?.reviewedAt || 0) < changedAt) return failed('Run the code-review skill on your diff first: it has not run since your last code change. Then run the qa agent, then report again.')
+    if ((c?.lessonsAt || 0) < changedAt) return failed(`Check the diff against the review lessons first: run node "${LESSONS_CLI}" --diff . and pass what it prints to code-review. It has not run since your last code change. Then report again.`)
     if ((c?.qaAt || 0) < changedAt) return failed('Run the qa agent (Agent tool, subagent_type "qa") first: it has not run since your last code change. Then report again.')
     if (a.qa?.status === 'failed') return failed('QA failed, so this is not ready. Fix it (then code-review and qa again), or report status blocked with what still fails.')
     if (!a.commitMessage?.trim()) return failed(`Add commitMessage, then report again. ${COMMIT_HELP}`)
@@ -270,6 +316,8 @@ export async function onReport (chat, a) { // the builder's report_result (expor
   t.result = { ...a, files, size, unlisted, replies: [...posted, ...(a.replies || []).filter(x => x.text?.trim()).map(x => ({ ...x, id: short() }))], at: Date.now() }
   t.reportedAt = Date.now()
   t.reported = true
+  countCatches(t, a.review?.lessons)
+  if (a.qa?.status && a.qa.status !== 'not-run') t.qaLast = a.qa.status // kept for the score: a later round without code change reports not-run
   changed()
   const noReplies = a.status === 'ready' && t.runKind === 'comments' && !a.replies?.length
   return text(`Reported${noReplies ? '. You gave no reply drafts: if the reviewers need answers, report again with replies' : ''}${unlisted.length ? `. Note: these changed files are not in files, so they will not be committed: ${unlisted.join(', ')}. If they are yours, report again with them; if they are leftovers (screenshots, logs), delete them.` : ''}. The user decides in this chat; you can stop now.`)
@@ -280,10 +328,11 @@ agent.registerKind('task', {
   quiet: true, // tasks.js sends its own notifications
   noPosting: true,
   noCommits: true,
-  postingWhy: 'Blocked: nothing leaves this machine from a task. Do not push, comment, open PRs, change Jira or message anyone. Put replies in report_result as drafts; Agent Hub posts them when the user says so.',
+  postingWhy: 'Blocked: nothing leaves this machine from a task this way. Do not push, open PRs or message anyone. Jira goes only through jira_move, jira_log_time and jira_comment (a Jira comment: use jira_comment, not this tool or the browser). Put PR replies in report_result as drafts; Agent Hub posts them when the user says so.',
   maxTurnMinutes: 120,
   waitForDeps: true,
   subagentModel: cfg.subagentModel,
+  reviewerModels: true, // code-review's reviewers: Opus for a big or sensitive diff (agent.js reviewerModel)
   lazyMcp: cfg.lazyMcp,
   options: chat => ({
     // only servers that are neither databases (db_query) nor added later (lazyMcp) start with the session
@@ -293,7 +342,7 @@ agent.registerKind('task', {
       tasks: createSdkMcpServer({
         name: 'tasks',
         version: '1.0.0',
-        tools: [tool('report_result', 'Hand in your result: the verdict on each point, the files to commit, the code-review and QA results, reply drafts and the commit message. It replaces your previous report.', REPORT, a => onReport(chat, a)), dbQueryTool(tool, repo.path, cfg.mcp), ...jiraTools()].filter(Boolean)
+        tools: [tool('report_result', 'Hand in your result: the verdict on each point, the files to commit, the code-review and QA results, reply drafts and the commit message. It replaces your previous report.', REPORT, a => onReport(chat, a)), dbQueryTool(tool, repo.path, cfg.mcp), ...jiraTools(), ...jiraWriteTools(chat)].filter(Boolean)
       })
     }
   })
@@ -351,16 +400,16 @@ Do what the note asks, then the code-review skill and the qa agent as in your in
     ? `This worktree is on the ticket's existing branch ${t.branch}, which already has work: read git log ${repo.remote}/${repo.baseBranch}..HEAD first and build on it.`
     : `This worktree is a new branch from ${repo.remote}/${repo.baseBranch}. Agent Hub pushes it as ${t.branch} when the user says so.`
   const head = `Ticket ${t.ticket} "${tk.summary || t.ticketTitle}" (${config.jira.site}/browse/${t.ticket}) · ${tk.type || 'issue'} · priority ${tk.priority || '-'}${tk.labels?.length ? ` · labels ${tk.labels.join(', ')}` : ''}.
-${t.fromAsk ? 'The user started it from a question someone asked them in Google Chat.' : `It is assigned to the user; ${t.fromPlan ? "it is in today's plan, which the user approved" : t.auto ? 'it is labelled ai-ready, so it started by itself' : 'the user tapped Start'}.`}
+${t.fromAsk ? 'The user started it from a question someone asked them in Google Chat.' : `It is assigned to the user; ${t.fromPlan ? "it is in today's plan, which the user approved" : t.auto ? (t.autoWhy === 'assigned' ? 'it started by itself when it was assigned to the user' : 'it is labelled ai-ready, so it started by itself') : 'the user tapped Start'}.`}
 ${where}${brief}`
   if (t.mode === 'investigate') {
     return `${head}
 
-Investigate only: find the cause with evidence (file:line, data from the database, logs) and say what the fix would be and where. Do not change any code. Read the ticket with jira_issue first (description, comments, linked tickets). Then call report_result with status ready, points = your findings (verdict finding), and no files. The user can tap Start fixing in this chat afterwards.`
+Investigate only: find the cause with evidence (file:line, data from the database, logs) and say what the fix would be and where. Do not change any code. Read the ticket with jira_issue first (description, comments, linked tickets), and open its attachments with jira_attachments and Read. Then call report_result with status ready, points = your findings (verdict finding), and no files. The user can tap Start fixing in this chat afterwards.`
   }
   return `${head}
 
-1. Read the ticket with jira_issue: description, acceptance criteria, comments, linked tickets and Figma links. Post a short plan in this chat: what you will change, and where. If the ticket is unclear or needs a decision, call report_result with status question before writing code.
+1. Read the ticket with jira_issue: description, acceptance criteria, comments, linked tickets and Figma links. If it lists attachments, save them with jira_attachments and Read each one (screenshots and sheets often show the bug or the data the text leaves out). Post a short plan in this chat: what you will change, and where. If the ticket is unclear or needs a decision, call report_result with status question before writing code.
 2. Build it.
 3. The code-review skill, then the qa agent with the acceptance criteria (pass or fail per criterion, with evidence), as in your instructions.
 4. Do not commit. Propose the commit message (the commit skill's format), the PR title (the commit message, which starts with tenant=) and the PR description (what changed and why, how it was tested, the ticket link).
@@ -399,6 +448,10 @@ function pump () {
     }
     let wait = ''
     if (running.length >= cfg.slots) wait = `Waiting for a free builder (${running.length} of ${cfg.slots} working)`
+    // triage (an unassigned bug) uses only spare capacity: one at a time, so a builder is always free for the user's
+    // own work, and never while a task of the user's waits for a slot
+    else if (t.unassigned && running.some(r => r.unassigned)) wait = 'Waiting: one triage builder at a time, so a builder stays free for your tickets'
+    else if (t.unassigned && queued.some(q => q !== t && q.kind !== 'ask' && !q.unassigned)) wait = 'Waiting: your own tasks go first'
     else if (t.notBefore > Date.now()) wait = t.note || 'Waiting to try again'
     else if (t.branch && running.some(r => r.branch === t.branch)) wait = `Waiting: another task is working on ${t.branch}`
     else if (busyChat(t)) wait = 'Waiting: you are talking to the builder in its chat'
@@ -428,6 +481,7 @@ async function launch (t) {
   t.reported = false
   t.reminded = false
   t.runKind = t.newComments?.length ? 'comments' : t.followUp ? 'followup' : 'start'
+  if (t.runKind === 'start' && t.kind === 'ticket' && t.mode !== 'investigate') autoMove(t) // a builder is on it: In Progress
   if (t.newComments?.length) t.runComments = t.newComments
   t.newComments = []
   changed()
@@ -454,14 +508,22 @@ async function launch (t) {
       if (back) { t.worktreeRemoved = undefined; log(t, `Its worktree was removed earlier; brought it back on ${back}`) }
       if (t.onRemote) catchUp = await git.catchUp(t.worktree, repo.remote, t.branch).catch(() => null)
     }
+    // "merge develop into this PR": Agent Hub's code merges it here; a builder only resolves the conflicts, if any
+    if (t.mergeBase) {
+      t.mergeBase = false
+      const m = await mergeDevelop(t)
+      if (!m.conflicts) { t.followUp = ''; changed(); return }
+      t.mergeNote = mergeNote(t, m)
+    }
     const first = !chat.started
     // a long conversation that went quiet: this round starts a new session from Agent Hub's summary (first stays
     // false, so the prompt is the follow-up one)
     if (!first) await freshIfStale(chat.id).catch(e => log(t, `Could not start a new session, so it carries on in the old one: ${e.message}`))
     if (!first) log(t, t.runKind === 'comments' ? `Working on ${t.runComments.length} new comment(s)` : 'Working again')
     changed()
-    agent.send(chat.id, prompt(t, { first, catchUp }))
+    agent.send(chat.id, [t.mergeNote, prompt(t, { first, catchUp })].filter(Boolean).join('\n\n'))
     t.followUp = ''
+    t.mergeNote = ''
   } catch (e) {
     Object.assign(t, { status: 'failed', error: e.message })
     log(t, `Could not start: ${e.message}`)
@@ -487,6 +549,7 @@ agent.hooks.on('turn_end', ({ chatId, ok, text: last, stopped }) => {
     const fixed = r.points.filter(p => p.verdict === 'fixed' || p.verdict === 'done').length
     const ask = r.points.filter(p => p.verdict === 'your-call').length
     log(t, `Report: ${r.status}${r.points.length ? ` · ${r.points.length} point(s), ${fixed} fixed or done${ask ? `, ${ask} your call` : ''}` : ''}${r.qa ? ` · QA ${r.qa.status}` : ''}`)
+    if (t.youEarly && !t.you) cutScore(t, 'The score covers the builder\'s work up to this report: you wrote in the chat before it')
     notify({ title: `${t.title} ${SAY[r.status] || r.status}`.slice(0, 60), body: r.status === 'question' && r.question ? r.question : r.summary, chatId })
   } else if (t.status === 'running') {
     if (stopped) {
@@ -643,23 +706,33 @@ function openPrFor (key, prs = load('prwatch.json', {}).prs || {}) {
   return hits.length === 1 ? { id: Number(hits[0][0]), url: hits[0][1].url } : null
 }
 
-function ticketTask (tk, { auto = false, mode = 'build', status = 'queued' } = {}) {
+function ticketTask (tk, { auto = false, autoWhy, mode = 'build', status = 'queued' } = {}) {
   return newTask({
     kind: 'ticket', ticket: tk.key, ticketTitle: tk.summary, ticketInfo: { summary: tk.summary, type: tk.type, priority: tk.priority, labels: tk.labels, status: tk.status },
-    title: `${tk.key} ${tk.summary}`.slice(0, 80), mode, auto, status
+    title: `${tk.key} ${tk.summary}`.slice(0, 80), mode, auto, status, ...(autoWhy ? { autoWhy } : {})
   })
 }
+
+// Why a ticket newly assigned to the user starts by itself: every one does while tasks.assigned is on (for the demo),
+// else one labelled ai-ready. '' means it waits for Start.
+export const startsBy = (tk, c = cfg) =>
+  c.assigned ? 'assigned' : c.aiReady && (tk.labels || []).some(l => /^ai[-_ ]?ready$/i.test(l)) ? 'ai-ready' : ''
 
 // Every few minutes: the user's open Jira tickets. One that was not assigned to them at the last check is offered
 // (or started, when it is labelled ai-ready). The first check only learns what is there.
 async function pollJira () {
   if (!cfg.enabled || !jira.hasToken() || !config.jira.accountId) return
   try {
-    const issues = await jira.search(`assignee = "${config.jira.accountId}" AND statusCategory != Done ORDER BY priority DESC, updated DESC`, ['summary', 'status', 'priority', 'labels', 'issuetype', 'updated'], 50)
-    st.tickets = issues.map(i => ({
+    const fields = ['summary', 'status', 'priority', 'labels', 'issuetype', 'updated']
+    const toTicket = i => ({
       key: i.key, summary: i.fields.summary, status: i.fields.status?.name, statusCategory: i.fields.status?.statusCategory?.key,
       priority: i.fields.priority?.name, labels: i.fields.labels || [], type: i.fields.issuetype?.name, updated: i.fields.updated, url: `${config.jira.site}/browse/${i.key}`
-    }))
+    })
+    const issues = await jira.search(`assignee = "${config.jira.accountId}" AND statusCategory != Done ORDER BY priority DESC, updated DESC`, fields, 50)
+    st.tickets = issues.map(toTicket)
+    // the ones finished lately, for the Done column of the tickets dashboard (board.js); a failure here is not a Jira outage
+    const done = await jira.search(`assignee = "${config.jira.accountId}" AND statusCategory = Done AND updated >= -${DONE_DAYS}d ORDER BY updated DESC`, fields, 50).catch(() => null)
+    if (done) st.doneTickets = done.map(toTicket)
     st.ticketsAt = Date.now()
     st.ticketsError = ''
     const first = !Array.isArray(st.seenTickets)
@@ -668,12 +741,13 @@ async function pollJira () {
       if (first || seen.has(tk.key)) continue
       if (st.tasks.some(t => t.ticket === tk.key && LIVE.includes(t.status))) continue
       if (openPrFor(tk.key)) continue // already in review: its comments come in through the PR
-      const auto = cfg.aiReady && tk.labels.some(l => /^ai[-_ ]?ready$/i.test(l))
-      const t = ticketTask(tk, { auto, status: auto ? 'queued' : 'offered' })
-      log(t, auto ? 'Assigned to you with the ai-ready label: started by itself' : 'Assigned to you: waiting for Start')
-      notify({ title: `${tk.key} ${auto ? 'started (ai-ready)' : 'assigned to you'}`, body: `${tk.summary} · ${tk.priority || ''}${auto ? '. A builder is on it.' : '. Start, investigate first, or not now.'}`, url: auto ? undefined : '/#/tasks', chatId: undefined })
+      const autoWhy = startsBy(tk)
+      const auto = !!autoWhy
+      const t = ticketTask(tk, { auto, autoWhy, status: auto ? 'queued' : 'offered' })
+      log(t, autoWhy === 'assigned' ? 'Assigned to you: started by itself' : auto ? 'Assigned to you with the ai-ready label: started by itself' : 'Assigned to you: waiting for Start')
+      notify({ title: `${tk.key} ${auto ? `started${autoWhy === 'ai-ready' ? ' (ai-ready)' : ''}` : 'assigned to you'}`, body: `${tk.summary} · ${tk.priority || ''}${auto ? '. A builder is on it.' : '. Start, investigate first, or not now.'}`, url: auto ? undefined : '/#/tasks', chatId: undefined })
       // the Brain fits it into the day's plan (a triage note, a place in the order) or says it can wait
-      agent.hooks.emit('task_event', { text: `New ticket assigned to the user: ${tk.key} "${tk.summary}" · ${tk.type || 'issue'} · priority ${tk.priority || '-'}${tk.labels.length ? ` · labels ${tk.labels.join(', ')}` : ''} · ${tk.status}. ${auto ? 'It is labelled ai-ready, so a task chat started on it by itself.' : 'It waits for the user\'s Start. If it belongs in today\'s plan, propose it (with a triage note) or say where it fits; if not, say it can wait.'}` })
+      agent.hooks.emit('task_event', { text: `New ticket assigned to the user: ${tk.key} "${tk.summary}" · ${tk.type || 'issue'} · priority ${tk.priority || '-'}${tk.labels.length ? ` · labels ${tk.labels.join(', ')}` : ''} · ${tk.status}. ${auto ? `${autoWhy === 'assigned' ? 'New tickets start by themselves for now' : 'It is labelled ai-ready'}, so a task chat started on it by itself; do not propose it again.` : "It waits for the user's Start. If it belongs in today's plan, propose it (with a triage note) or say where it fits; if not, say it can wait."}` })
     }
     st.seenTickets = st.tickets.map(k => k.key) // a ticket that leaves and comes back counts as new again
   } catch (e) {
@@ -697,11 +771,68 @@ function maybeDone (t) {
   const committed = !r?.files?.length || r.committed
   const replied = t.kind !== 'pr-comments' || allReplied(t)
   const pr = t.kind !== 'ticket' || t.pr || t.mode === 'investigate'
-  if (committed && replied && pr && ['ready', 'question', 'blocked'].includes(t.status)) { t.status = 'done'; t.doneAt = Date.now() }
+  const merged = !t.mergeCommit || t.mergeCommit.pushed
+  if (committed && replied && pr && merged && ['ready', 'question', 'blocked'].includes(t.status)) { t.status = 'done'; t.doneAt = Date.now() }
+}
+
+// Merge develop into a task's branch (askToPr sets mergeBase; launch calls this in the worktree). No conflicts: the
+// merge commit waits for Ship, with no builder. Conflicts: the builder resolves them (mergeNote), and Commit & push
+// makes the merge commit.
+async function mergeDevelop (t) {
+  const key = ticketOf(t)
+  const message = `chore: ${key ? `${key.toLowerCase()} ` : ''}merge ${repo.baseBranch} into ${t.branch}`
+  const m = await git.mergeBase(t.worktree, repo.remote, repo.baseBranch, message)
+  if (m.conflicts) {
+    log(t, `Merged ${repo.remote}/${repo.baseBranch} (${m.behind} new commit(s)): ${m.conflicts.length} file(s) conflict, for the builder: ${m.conflicts.join(', ')}`)
+    agent.postItem(t.chatId, `**Agent Hub** · Merged ${repo.remote}/${repo.baseBranch} into ${t.branch}: ${m.conflicts.length} file(s) conflict (${m.conflicts.join(', ')}). The builder resolves them; the merge commit waits for your Ship.`)
+    return m
+  }
+  const summary = m.behind
+    ? `Merged ${repo.remote}/${repo.baseBranch} into ${t.branch} with no conflicts (${m.behind} new commit(s)), as ${m.sha}. Ship pushes it.`
+    : `${t.branch} already has everything on ${repo.remote}/${repo.baseBranch}: nothing to merge.`
+  if (m.behind) t.mergeCommit = { sha: m.sha, message, at: Date.now() }
+  t.result = { status: 'ready', summary, points: [], files: [], at: Date.now() }
+  Object.assign(t, { status: 'ready', finishedAt: Date.now(), reportedAt: Date.now(), error: '' })
+  log(t, summary)
+  agent.postItem(t.chatId, `**Agent Hub** · ${summary}`)
+  notify({ title: `${t.title} ${m.behind ? 'merged develop' : 'is up to date'}`.slice(0, 60), body: summary, chatId: t.chatId })
+  return m
+}
+const mergeNote = (t, m) => `Agent Hub merged ${repo.remote}/${repo.baseBranch} into this branch (${m.behind} new commit(s)), and these files conflict: ${m.conflicts.join(', ')}.
+The merge is still open. Resolve each conflict, keeping what both sides meant (what ${repo.baseBranch} moved or renamed stays where it went, with this branch's change on top), and remove every conflict marker. Do not commit, do not abort the merge, and do not merge or rebase again: Agent Hub makes the merge commit when the user taps Ship.
+Then run the code-review skill on the files you resolved (give it their paths, not the whole merge) and the qa agent as in your instructions, and call report_result with files = exactly the conflicted files you resolved, and commitMessage like "chore: ${(ticketOf(t) || 'fm-0000').toLowerCase()} #time 15m merge ${repo.baseBranch}, <how you resolved the conflicts>".`
+
+// Ship or "push it" with a clean merge of develop waiting: push the merge commit (nothing to commit)
+async function pushMerge (id) {
+  const t = must(id)
+  ready(t)
+  const m = t.mergeCommit
+  if (!m || m.pushed) throw http(409, 'No merge is waiting to be pushed')
+  t.acting = 'pushing the merge'
+  changed()
+  try {
+    const local = await git.currentBranch(t.worktree)
+    const out = await git.commitAndPush(repo, { path: t.worktree, branch: local, remoteBranch: t.branch, files: [], message: m.message, committed: m.sha })
+    m.pushed = Date.now()
+    ;(t.commits ||= []).push({ sha: m.sha, message: m.message, branch: t.branch, at: Date.now() })
+    const line = `Pushed the merge of ${repo.baseBranch} (${m.sha}) to ${t.branch}${out.merged ? `, after bringing in ${out.merged} new commit(s) from ${repo.remote}/${t.branch}` : ''}`
+    log(t, line)
+    audit(t, 'Push the merge of develop', `${t.branch}: ${m.message}`)
+    agent.noteForNextTurn(t.chatId, `Agent Hub merged ${repo.baseBranch} into this branch as ${m.sha} and the user had it pushed to ${t.branch}.`)
+    maybeDone(t)
+    return line
+  } catch (e) {
+    log(t, `Pushing the merge failed: ${e.message}`)
+    throw http(502, e.message)
+  } finally {
+    t.acting = ''
+    changed()
+  }
 }
 
 export async function commitPush (id, { message, force = false } = {}) {
   const t = must(id)
+  if (t.mergeCommit && !t.mergeCommit.pushed && !t.result?.files?.length) return pushMerge(id)
   ready(t)
   const g = gate(t)
   if (!g.ok && !(force && g.force)) throw http(409, g.why)
@@ -720,6 +851,11 @@ export async function commitPush (id, { message, force = false } = {}) {
     r.commitMessage = msg
     ;(t.commits ||= []).push({ sha: out.sha, message: msg, branch: t.branch, at: Date.now() })
     t.onRemote = true
+    // committed although code-review or QA had not passed: the user's call, kept for the task's scorecard
+    if (!g.ok) {
+      ;(t.gateOverrides ||= []).push({ at: Date.now(), why: g.why, sha: out.sha })
+      log(t, `Committed past the gate: ${g.why}`)
+    }
     const line = `Committed ${out.sha} and pushed to ${t.branch}${out.created ? ' (new branch)' : ''}${out.merged ? `, after merging ${out.merged} new commit(s) from ${repo.remote}/${t.branch}` : ''}${!g.ok ? `. Committed without: ${g.why}` : ''}`
     log(t, line)
     audit(t, 'Commit & push', `${t.branch}: ${msg} · ${r.files.join(', ')}`)
@@ -796,6 +932,7 @@ export async function openPr (id, { title, description } = {}) {
     log(t, line)
     audit(t, 'Open PR', `${prTitle} · ${t.branch} → ${repo.baseBranch}`)
     agent.noteForNextTurn(t.chatId, `the user opened PR #${pr.id} (${t.prUrl}). Review comments on it will come into this chat.`)
+    autoMove(t) // the PR is up: Preview Testing
     maybeDone(t)
     return line
   } catch (e) {
@@ -814,6 +951,7 @@ export async function ship (id, { force = false } = {}) {
   ready(t)
   const r = t.result || {}
   const steps = []
+  if (t.mergeCommit && !t.mergeCommit.pushed && !r.files?.length) steps.push(() => pushMerge(id))
   if (r.files?.length && !r.committed) steps.push(() => commitPush(id, { force }))
   if ((r.replies || []).some(x => !x.postedAt)) steps.push(() => postReplies(id))
   if (t.kind === 'ticket' && !t.pr && t.mode !== 'investigate' && (t.commits?.length || (r.files?.length && !r.committed))) steps.push(() => openPr(id))
@@ -848,9 +986,8 @@ agent.hooks.on('pr_closed', ({ pr, state, by }) => {
   for (const t of st.tasks.filter(x => x.pr === pr && x.status !== 'closed')) {
     Object.assign(t, { prState: state, status: t.status === 'running' ? t.status : 'done', doneAt: Date.now() })
     log(t, `PR #${pr} ${state.toLowerCase()}${by ? ` by ${by}` : ''}`)
-    // the Jira move after a merge waits on the card for the user's tap
-    const key = ticketOf(t)
-    if (state === 'MERGED' && key && jira.hasToken()) notify({ title: `PR #${pr} merged`, body: `${t.title}. Move ${key} in Jira from the task card.`, chatId: t.chatId })
+    // after a merge the ticket moves on by itself (Develop Testing)
+    if (state === 'MERGED') autoMove(t)
   }
   changed()
 })
@@ -956,6 +1093,285 @@ export async function jiraMove (id, transitionId) {
   changed()
   return line
 }
+// ---------- Jira changes Agent Hub makes by itself (the user's decision, 2026-12-11) ----------
+// A task's ticket moves along the workflow as the task gets there (suggestMove: In Progress, Preview Testing, Develop
+// Testing), and a builder whose work ends without a PR moves it on and logs the time (jira_move, jira_log_time). All of
+// it with the user's own token, so it shows under their name, and only on the task's own ticket when it is assigned to
+// them. Each change goes into the task's log, the audit log and a phone notification. tasks.jiraAuto: false turns it off.
+let tokenOwner // who the Jira token belongs to, asked once: a change must not show under someone else's name
+async function canChangeJira (t) {
+  const key = ticketOf(t)
+  if (!key) throw new Error('This task has no Jira ticket')
+  if (!jira.hasToken()) throw new Error('No Jira token in .env')
+  tokenOwner ||= jira.whoAmI().then(me => { if (!me.isConfigured) tokenOwner = null; return me }, e => { tokenOwner = null; throw e })
+  const me = await tokenOwner
+  if (!me.isConfigured) throw new Error(`The Jira token in .env belongs to ${me.name}, not you, so the change would show under their name`)
+  const issue = await jira.getIssue(key, ['assignee', 'status'])
+  if (issue.fields?.assignee?.accountId !== config.jira.accountId) throw new Error(`${key} is assigned to ${issue.fields?.assignee?.displayName || 'nobody'}, not you`)
+  return { key, status: issue.fields?.status?.name || '' }
+}
+const autoAudit = (t, what, input) => append('audit.jsonl', { ts: Date.now(), chatId: t.chatId, tool: `${what} (Agent Hub, automatic)`, input: String(input).slice(0, 2000), decision: 'auto' })
+
+async function moveTicket (t, m, from, key, why) {
+  await jira.transition(key, m.id)
+  ;(t.jiraMoves ||= []).push({ from, to: m.to, at: Date.now(), auto: true })
+  const line = `Moved ${key} from ${from} to ${m.to} in Jira: ${why}`
+  log(t, line)
+  autoAudit(t, 'Move Jira ticket', `${key}: ${from} → ${m.to} (${why})`)
+  notify({ title: `${key} moved to ${m.to}`, body: `${why}. Moved in Jira under your name.`, chatId: t.chatId })
+  agent.hooks.emit('task_event', { text: `Agent Hub moved ${key} in Jira from ${from} to ${m.to}: ${why}.`, low: true })
+  changed()
+  return line
+}
+
+// The workflow move this task has reached, made without asking. Never throws: a failure is logged and notified,
+// so the user can move it from the task card instead.
+export async function autoMove (t) {
+  if (cfg.jiraAuto === false || t.unassigned || !ticketOf(t) || !jira.hasToken()) return null
+  try {
+    const { key, status } = await canChangeJira(t)
+    const m = suggestMove(t, status, await jira.transitions(key))
+    return m ? await moveTicket(t, m, status, key, m.why) : null
+  } catch (e) {
+    log(t, `Jira move not made: ${e.message}`)
+    notify({ title: `${ticketOf(t)}: not moved in Jira`, body: `${e.message}. Move it from the task card.`, chatId: t.chatId })
+    changed()
+    return null
+  }
+}
+
+const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
+// a builder's jira_move: its own ticket, to a status its workflow allows from where it is now
+export async function builderMove (t, to, why) {
+  const { key, status } = await canChangeJira(t)
+  if (same(status, to)) return `${key} is already in ${status}.`
+  const moves = await jira.transitions(key)
+  const m = moves.find(x => same(x.to, to) || same(x.name, to))
+  if (!m) throw new Error(`${key} is in ${status}, and its workflow allows only: ${moves.map(x => x.to).join(', ') || 'no moves'}. Pick one of those, or tell the user.`)
+  return moveTicket(t, m, status, key, why?.trim() || 'the work on it is done')
+}
+
+// a builder's jira_log_time: once per piece of work, never for work a commit's #time already logs
+export async function builderLogTime (t, { timeSpent, comment }) {
+  const m = String(timeSpent || '').match(/^\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*$/i)
+  const minutes = m ? (Number(m[1]) || 0) * 60 + (Number(m[2]) || 0) : 0
+  if (!minutes) throw new Error('timeSpent must look like "1h 30m", "2h" or "45m"')
+  if (minutes > 8 * 60) throw new Error('At most 8h in one log: split longer work by day, or tell the user')
+  const committed = `${t.result?.commitMessage || ''} ${(t.commits || []).map(c => c.message).join(' ')}`
+  if (/#time\b/i.test(committed)) throw new Error('This task\'s commit carries #time, which Jira logs by itself when it is pushed. Logging it here too would count the time twice.')
+  const last = (t.worklogs || []).at(-1)
+  if (last && Date.now() - last.at < 30 * 60e3) throw new Error(`${last.timeSpent} was logged on this task ${Math.max(1, Math.round((Date.now() - last.at) / 60e3))} min ago. Log again only for new work, later.`)
+  const { key } = await canChangeJira(t)
+  const spent = [Math.floor(minutes / 60) && `${Math.floor(minutes / 60)}h`, minutes % 60 && `${minutes % 60}m`].filter(Boolean).join(' ')
+  const url = await jira.addWorklog(key, spent, undefined, String(comment || '').trim().slice(0, 1000) || undefined)
+  ;(t.worklogs ||= []).push({ timeSpent: spent, at: Date.now(), url })
+  const line = `Logged ${spent} on ${key} in Jira under your name`
+  log(t, line)
+  autoAudit(t, 'Log time in Jira', `${key}: ${spent}${comment ? ` · ${comment}` : ''}`)
+  notify({ title: `${key}: logged ${spent}`, body: `${String(comment || '').slice(0, 160)}${comment ? ' · ' : ''}Logged in Jira under your name.`, chatId: t.chatId })
+  changed()
+  return `${line}: ${url}`
+}
+
+// a builder's jira_comment: a poster agent (poster.js, Haiku) checks it, finds the people to mention, and posts it
+// through publishComment, exactly as the builder wrote it (the user's decision, 2026-12-11: no tap)
+export async function builderComment (t, { text: body, mention = [], why = '' }) {
+  if (cfg.jiraComments === false) throw new Error('Posting Jira comments is turned off (tasks.jiraComments in config.json)')
+  const names = [...new Set((mention || []).map(n => String(n).replace(/^@/, '').trim()).filter(Boolean))]
+  const said = String(body || '').trim()
+  poster.precheck(t, { text: said, mention: names }) // what the code would refuse anyway costs no session
+  const { key } = await canChangeJira(t)
+  const r = await poster.post({ repo: repo.name, key, text: said, mention: names, why, model: cfg.posterModel, publish: ms => publishComment(t, key, said, ms, why) })
+  if (!r.posted) {
+    log(t, `Jira comment not posted: ${r.why}`)
+    changed()
+    throw new Error(r.why)
+  }
+  return `Posted on ${key} as the user${r.mentions?.length ? `, mentioning ${r.mentions.join(', ')} (Jira notifies them)` : ''}: ${r.url}`
+}
+export async function publishComment (t, key, body, mentions, why) { // exported for tests
+  await canChangeJira(t) // again, right before the write
+  poster.precheck(t, { text: body, mention: mentions.map(m => m.as) })
+  const r = await jira.addComment(key, jira.toAdf(body, mentions))
+  const who = mentions.map(m => m.name)
+  ;(t.jiraComments ||= []).push({ at: Date.now(), text: body, url: r.url, mentions: who })
+  log(t, `Commented on ${key} in Jira${who.length ? `, mentioning ${who.join(', ')}` : ''}: ${why?.trim() || 'the builder\'s note'}`)
+  autoAudit(t, 'Comment in Jira', `${key}: ${body}${who.length ? ` · mentions ${who.join(', ')}` : ''}`)
+  notify({ title: `${key}: comment posted`, body: `${body.slice(0, 150)}${body.length > 150 ? '…' : ''} · under your name`, chatId: t.chatId })
+  agent.hooks.emit('task_event', { text: `Agent Hub posted a Jira comment on ${key} for the builder${who.length ? `, mentioning ${who.join(', ')}` : ''}.`, low: true })
+  changed()
+  return r
+}
+
+const jiraWriteTools = chat => !jira.hasToken() || cfg.jiraAuto === false || taskOfChat(chat.id)?.unassigned ? [] : [
+  ...(cfg.jiraComments === false ? [] : [tool('jira_comment', 'Post a comment on this task\'s own Jira ticket, as the user: it shows under their name. A poster agent checks it and posts it exactly as you wrote it. To mention someone so Jira notifies them, write @Name in the text (e.g. @Hanzla) and list the same name in mention. For notes to the team on the ticket (what was done, a question for the reporter), never for notes meant for the user.',
+    { text: z.string().describe('the comment as it will appear: blank lines between paragraphs, "- " bullets, **bold**, `code`, links'), mention: z.array(z.string()).optional().describe('the names you wrote after @ in text, e.g. ["Hanzla"]'), why: z.string().describe('one line: why this comment goes on the ticket now') },
+    async a => { const t = taskOfChat(chat.id); if (!t) return failed('This chat has no task'); try { return text(await builderComment(t, a)) } catch (e) { return failed(e.message) } })]),
+  tool('jira_move', 'Move this task\'s own Jira ticket to another status of its workflow, as the user: it shows under their name. Use it when work that ends without a PR (a data change, a config, an investigation) is done: to the status the team expects next. Code tickets move by themselves (In Progress, Preview Testing when the PR is up, Develop Testing after the merge).',
+    { to: z.string().describe('the status to move to, as Jira names it, e.g. "Staging Testing"'), why: z.string().describe('one short line: why it moves now') },
+    async a => { const t = taskOfChat(chat.id); if (!t) return failed('This chat has no task'); try { return text(await builderMove(t, a.to, a.why)) } catch (e) { return failed(e.message) } }),
+  tool('jira_log_time', 'Log the time this task took on its own Jira ticket, as the user: it shows under their name. Only for work without a commit (a data change, a config, an investigation), once, when it is done. A commit\'s #time is logged by Jira when it is pushed, so never log that here.',
+    { timeSpent: z.string().describe('e.g. "1h 30m", "2h", "45m": the time the work took, at most 8h'), comment: z.string().describe('what was done, in one or two lines') },
+    async a => { const t = taskOfChat(chat.id); if (!t) return failed('This chat has no task'); try { return text(await builderLogTime(t, a)) } catch (e) { return failed(e.message) } })
+]
+
+// The task's scorecard for its card (scorecard.js): read-only, from its record, the audit log, its chat's cost and its
+// PR's comments on Bitbucket
+// ---------- the score covers the builder's own work (scorecard.js withOwn) ----------
+// The user's first message in a task's chat (index.js calls youWrote) marks where the builder's own work ends: from
+// there on it follows their lead. The cut is taken then when the builder is idle and has reported; otherwise at the
+// end of its next report's turn. youMessages counts what the user sent.
+const hasReport = t => (t.log || []).some(l => /^Report: /.test(l.text || ''))
+function cutScore (t, why) {
+  t.you = {
+    at: Date.now(),
+    cost: Math.round((agent.getChat(t.chatId)?.costUsd || 0) * 100) / 100,
+    reviewRounds: t.reviewRounds || 0,
+    qaRuns: t.qaRuns || 0,
+    qa: score.qaStatusOf(t),
+    changedCode: !!(t.result?.files?.length || (t.commits || []).some(c => !c.outside))
+  }
+  delete t.youEarly
+  log(t, why)
+}
+export function youWrote (chatId, text = '') {
+  const t = taskOfChat(chatId)
+  if (!t) return
+  // in an answer chat: what the user said there, so the answer agent rewrites its reply to fit (askTurnEnd)
+  if (t.kind === 'ask') {
+    Object.assign(t, { followUpAt: Date.now(), followUpText: String(text).slice(0, 2000) })
+    return changed()
+  }
+  t.youMessages = (t.youMessages || 0) + 1
+  if (!t.you && !t.youEarly) {
+    if (hasReport(t) && !busyChat(t)) cutScore(t, 'You wrote in the chat: the score covers the builder\'s work up to here')
+    else t.youEarly = Date.now()
+  }
+  changed()
+}
+
+// Tasks from before the cut was kept (15 Dec 2026): found once, from the chat's session files (the user's own
+// messages, with Agent Hub's prompts and notes left out) and the audit log (code-review and QA rounds and code changes,
+// by the same phases the card shows). The cost before the cut is estimated from the session's token use.
+const FROM_AGENT_HUB = [/^Ticket [A-Z][A-Z0-9]*-\d+ /, /^New review comments on /, /^Work on the user's open PR /, /^Carry on with the task/,
+  /^Try again: /, /^The user tapped /, /^Agent Hub restarted while /, /^You ended without calling /, /^Another Claude session sent a message/,
+  /^<agent-message/, /^\[Request interrupted/, /^<(command-|local-command|task-notification|system-reminder)/, /^Caveat: /]
+export function typedByUser (text) {
+  let s = String(text || '').replace(/^\s*<agent-hub-summary>[\s\S]*?<\/agent-hub-summary>\s*/, '').trimStart()
+  while (s.startsWith('[Agent Hub, not the user]')) { const i = s.indexOf('\n\n'); s = i < 0 ? '' : s.slice(i + 2).trimStart() }
+  s = s.trim()
+  return !!s && !FROM_AGENT_HUB.some(re => re.test(s))
+}
+// a session's cost shared by token use: input, cache writes, cache reads and output, in Anthropic's price ratios
+const tokenWeight = u => (u.input_tokens || 0) + 1.25 * (u.cache_creation_input_tokens || 0) + 0.1 * (u.cache_read_input_tokens || 0) + 5 * (u.output_tokens || 0)
+const CALLED = new Set([undefined, 'read', 'ask-rule'])
+// qaStarts: when each qa agent run began (its session file); the audit log keeps only the start of a long prompt, so
+// it cannot tell a qa run from another agent
+export function youFromHistory ({ log = [], messages = [], audit = [], usage = [], qaStarts = null, cost = 0 }) {
+  if (!messages.length) return null
+  const first = messages[0].at
+  const reports = log.filter(l => /^Report: /.test(l.text || ''))
+  const cutAt = reports.some(r => r.at <= first) ? first : reports.find(r => r.at > first)?.at
+  if (!cutAt) return { youEarly: first, messages: messages.length }
+  // the phases up to the cut, as setPhase counted them; a report ends a turn, and its phase with it
+  const events = [
+    ...audit.filter(e => e.ts <= cutAt && CALLED.has(e.decision)).map(e => ({ at: e.ts, tool: e.tool, input: e.input })),
+    ...reports.filter(r => r.at <= cutAt).map(r => ({ at: r.at, report: true }))
+  ].sort((a, b) => a.at - b.at)
+  let phase = ''
+  let reviewRounds = 0
+  let qaRuns = 0
+  let changedCode = false
+  for (const e of events) {
+    if (e.report) { phase = ''; continue }
+    let input = e.input
+    if (typeof input === 'string') { try { input = JSON.parse(input) } catch { input = { command: input } } }
+    const p = phaseOf(e.tool, input || {})
+    if (p === 'Changing code') changedCode = true
+    if (!p || p === phase || (STICKY.has(phase) && !STICKY.has(p) && p !== 'Changing code')) continue
+    if (p === 'code-review') reviewRounds++
+    if (p === 'QA') qaRuns++
+    phase = p
+  }
+  if (qaStarts) qaRuns = qaStarts.filter(at => at <= cutAt).length
+  const verdicts = reports.filter(r => r.at <= cutAt).map(r => r.text.match(/· QA ([\w-]+)/)?.[1]).filter(Boolean)
+  const qa = verdicts.filter(v => v !== 'not-run').at(-1) || (qaRuns ? 'unknown' : verdicts.at(-1) || '')
+  const total = usage.reduce((n, u) => n + u.w, 0)
+  const share = total ? usage.filter(u => u.at <= cutAt).reduce((n, u) => n + u.w, 0) / total : null
+  return { you: { at: cutAt, cost: share == null ? null : Math.round(cost * share * 100) / 100, reviewRounds, qaRuns, qa, changedCode, estimated: true }, messages: messages.length }
+}
+export function sessionHistory (chat) {
+  const dir = path.join(os.homedir(), '.claude', 'projects', String(chat.cwd || '').replace(/[^a-zA-Z0-9]/g, '-'))
+  const messages = []
+  const usage = []
+  const qaStarts = []
+  const seen = new Set()
+  const read = (file, main) => {
+    let text
+    try { text = fs.readFileSync(file, 'utf8') } catch { return }
+    for (const line of text.split('\n')) {
+      if (!line) continue
+      let e
+      try { e = JSON.parse(line) } catch { continue }
+      const at = Date.parse(e.timestamp)
+      if (!Number.isFinite(at)) continue
+      if (e.type === 'assistant' && e.message?.usage) {
+        const id = e.message.id || e.uuid
+        if (!seen.has(id)) { seen.add(id); usage.push({ at, w: tokenWeight(e.message.usage) }) }
+      } else if (main && e.type === 'user' && !e.isSidechain && !e.isMeta) {
+        const c = e.message?.content
+        const said = typeof c === 'string' ? c : Array.isArray(c) ? c.filter(x => x.type === 'text').map(x => x.text).join('\n') : ''
+        if (typedByUser(said)) messages.push({ at, text: said })
+      }
+    }
+  }
+  for (const sid of new Set([...(chat.sessions || []), chat.sessionId || chat.id])) {
+    read(path.join(dir, `${sid}.jsonl`), true)
+    const sub = path.join(dir, sid, 'subagents')
+    let names = []
+    try { names = fs.readdirSync(sub) } catch {}
+    for (const f of names.filter(n => n.endsWith('.jsonl'))) {
+      read(path.join(sub, f), false)
+      try {
+        if (!/^qa$/i.test(JSON.parse(fs.readFileSync(path.join(sub, f.replace(/\.jsonl$/, '.meta.json')), 'utf8')).agentType || '')) continue
+        const at = Date.parse(JSON.parse(fs.readFileSync(path.join(sub, f), 'utf8').split('\n')[0]).timestamp)
+        if (Number.isFinite(at)) qaStarts.push(at)
+      } catch {}
+    }
+  }
+  messages.sort((a, b) => a.at - b.at)
+  return { messages, usage, qaStarts }
+}
+function backfillYou () {
+  const todo = st.tasks.filter(t => score.isBuilderTask(t) && t.chatId && !t.you && !t.youEarly && !t.youChecked)
+  if (!todo.length) return
+  const byChat = new Map()
+  try {
+    for (const line of fs.readFileSync(path.join(dataDir, 'audit.jsonl'), 'utf8').split('\n')) {
+      let e
+      try { e = line && JSON.parse(line) } catch { continue }
+      if (!e?.chatId) continue
+      if (!byChat.has(e.chatId)) byChat.set(e.chatId, [])
+      byChat.get(e.chatId).push(e)
+    }
+  } catch {}
+  for (const t of todo) {
+    t.youChecked = 1
+    const chat = agent.getChat(t.chatId)
+    if (!chat) continue
+    const { messages, usage, qaStarts } = sessionHistory(chat)
+    const r = youFromHistory({ log: t.log, messages, audit: byChat.get(t.chatId) || [], usage, qaStarts, cost: chat.costUsd || 0 })
+    if (!r) continue
+    t.youMessages = r.messages
+    // an edit is a code change only if the task changed code at all (a scratch script is not)
+    if (r.you) t.you = { ...r.you, changedCode: r.you.changedCode && !!(t.result?.files?.length || (t.commits || []).some(c => !c.outside)) }
+    else t.youEarly = r.youEarly
+  }
+  changed()
+}
+
+export const scorecard = id => score.forTask(must(id), { tasks: st.tasks, costOf: x => agent.getChat(x.chatId)?.costUsd || x.costUsd || 0, repo })
+
 export async function removeWorktree (id) {
   const t = must(id)
   if (t.kind === 'ask') throw http(409, 'A question is answered in the shared read-only checkout of develop, which stays')
@@ -1101,18 +1517,20 @@ const COMMANDS = [
   // "bring changes to local tree", "apply the changes to my checkout", "... and stash mine"
   { act: ['local'], re: /^(please\s+)?(bring|apply|copy|move|put|pull|take)\s+(the\s+|these\s+|your\s+|all\s+|my\s+)?(changes?|code|work)\s+(in)?to\s+(my\s+|the\s+)?(local|checkout|main\s+checkout)(\s+(tree|tre|checkout|branch|repo|folder|copy|worktree))?(\s*(,|and)?\s*stash(\s+(mine|my\s+changes|it|them))?(\s+first)?)?(\s+please)?[\s.!]*$/i }
 ]
-export const parseCommand = said => COMMANDS.find(x => x.re.test(String(said).trim()))?.act || null
+// in an answer chat: "post it", "send it", "just post the msg" send the reply as it is on the card
+COMMANDS.push({ act: ['reply'], ask: true, re: /^(ok\s+|okay\s+)?(please\s+)?(just\s+)?(post|send)\s+(it|this|that|now|the\s+(msg|message|reply|draft)|my\s+reply)(\s+now)?(\s+please)?[\s.!]*$/i })
+export const parseCommand = said => COMMANDS.find(x => x.re.test(String(said).trim()) && !x.ask)?.act || null
 export async function command (chatId, said) {
   const t = taskOfChat(chatId)
   if (!t) return false
-  const c = COMMANDS.find(x => x.re.test(said.trim()))
+  const c = COMMANDS.find(x => x.re.test(said.trim()) && (!x.ask || t.kind === 'ask'))
   if (!c) return false
   agent.postItem(chatId, said, 'user')
   const out = []
   try {
     for (const act of c.act) {
       if (act === 'commit') out.push(await commitPush(t.id, { force: /\banyway\b/i.test(said) }))
-      if (act === 'reply') out.push(await postReplies(t.id))
+      if (act === 'reply') out.push(t.kind === 'ask' ? await sendAskReply(t.id) : await postReplies(t.id))
       if (act === 'pr') out.push(await openPr(t.id))
       if (act === 'ship') out.push(await ship(t.id, { force: /anyway/i.test(said) }))
       if (act === 'team') out.push(await tellTeam(t.id))
@@ -1211,15 +1629,21 @@ const ASK_NOTE = () => `You answer one question someone asked the user, a develo
 How:
 - This folder is a read-only checkout of develop. Read the code here: Grep inside the folder you need, not the whole repo. The repo's CLAUDE.md explains its layout.
 - Data: read the databases with db_query (its description says which database is which), one SELECT at a time with a small LIMIT. Say which database each fact comes from.
-- Jira: jira_issue and jira_search, read-only.
+- Jira: jira_issue and jira_search, read-only. jira_attachments saves a ticket's attachments for you to Read.
 - The Google Chat thread: chat_thread, when the message refers to something said before it.
+- A Jira comment that mentions the user (on their ticket or a teammate's): read the ticket first with jira_issue, with enough comments to follow the thread, and its attachments when they matter. A Google Chat message: read the thread with chat_thread when it follows on from earlier messages. Either way, say in asks what the person wants from the user: question (information, an explanation, a status, "how does X work"), issue (something broken or wrong: a bug, bad data, an error), feature (something new, or a change in how it works), or other (a decision or an answer to something the user asked, an approval, a review, an FYI, a task). A comment that only answers or decides ("let's go with option 1") is other, not a question. Put it in one line in request. For an issue, look for the cause read-only; for a feature, say where it would go and how big it looks. The reply goes back where they asked (a comment on the ticket, or the Chat thread), under the user's name: it never promises a fix, a merge or a date.
 - You cannot change code, run the app or tests, write files or message anyone.
 - Stay small: you have ${cfg.askMaxTurns} steps. Stop as soon as you can answer.
 - Finish by calling answer, once. needsBuilder is true when the real answer needs a code change, needs the problem reproduced in the running app, or you are not confident. Then give builderWhy, builderMode and a brief for the builder: what you found and where (file:line, query results), and what is still unchecked, so it doesn't redo your work.
 - The reply is in the user's voice: short, plain, specific and polite, with no mention of AI or an agent, and no file paths unless the person is a developer who would want them. Never promise a fix or a date; the user decides that. When a builder is needed, the reply can say the user is looking into it.
-- Facts only. Say what you checked and what you did not.`
+- Facts only. Say what you checked and what you did not.
+- One of the user's open PRs (#6239, or its link): give its number in pr. When they ask the user to merge develop into it, or say it conflicts with develop or is behind it, set merge too, with needsBuilder true: Agent Hub merges develop in that PR's own worktree, and a builder resolves any conflicts. The reply may say the user will merge it, never that it is done.
+- When the user writes to you here after you answered (it is done now, change this, say that), call answer again with your whole updated answer, the reply rewritten to fit. Only what answer gives reaches the user's card; your chat text is sent nowhere. Set send to true only when their message asks you to send or post the reply now.`
 
+export const ASKS = { question: 'Question', issue: 'Issue', feature: 'Feature request', other: 'Other' }
 const ANSWER = {
+  asks: z.enum(Object.keys(ASKS)).optional().describe('what the person wants from the user (required for a Jira mention or a Google Chat message): question: they want information or an explanation; issue: something is broken or wrong; feature: something new or changed; other: a decision or an answer to the user, an approval, a review, an FYI, a task'),
+  request: z.string().optional().describe('what they are asking for, in one line (required for a Jira mention or a Google Chat message)'),
   answer: z.string().describe('for the user: what you found, with evidence (file:line on develop, query results with the database, ticket links). A few short lines.'),
   confidence: z.enum(['high', 'medium', 'low']).describe('high: checked at the source; medium: likely, with one thing unchecked; low: a guess'),
   reply: z.string().optional().describe('the reply to the person who asked, in the user\'s voice; leave it out when there is nothing to tell them yet'),
@@ -1227,7 +1651,24 @@ const ANSWER = {
   builderWhy: z.string().optional().describe('why a builder is needed, in one line'),
   builderMode: z.enum(['build', 'investigate']).optional().describe('build: a code change is needed and you know where; investigate: the cause still has to be found'),
   ticket: z.string().optional().describe('the Jira ticket this is about, if there is one (FM-1234)'),
-  brief: z.string().optional().describe('for the builder: what you found and where, what to change or check next')
+  pr: z.number().int().optional().describe('the number of the user\'s open PR this is about, if there is one (6239)'),
+  merge: z.boolean().optional().describe('true when what they ask is to bring develop into one of the user\'s PR branches: it conflicts with develop, or is behind it'),
+  send: z.boolean().optional().describe('true only when the user wrote to you in this chat and their latest message asks you to send or post the reply now'),
+  brief: z.string().optional().describe('for the builder: what you found and where, what to change or check next'),
+  size: z.enum(['small', 'medium', 'large']).optional().describe('for a triaged bug, the fix: small (one area, a few files, the fix is plain), medium, or large (several areas, design or architecture work, a migration)'),
+  clear: z.boolean().optional().describe('for a triaged bug: true when both what is wrong and what right looks like are clear from the ticket, with nothing to ask anyone')
+}
+
+// One of the user's open PRs (the PR watcher's list) that a question is about: the number the answer gave, else a
+// "#6239" or PR link in the message or the answer, else the open PR of the ticket it named. null when none matches.
+const MERGE_ASK = /\b(conflicts?|merge\s+(in\s+)?(origin\/)?develop|develop\s+in(to)?|rebase|behind\s+develop)\b/i
+export function prOfAsk (t, a = {}, ticket = '') {
+  const prs = load('prwatch.json', {}).prs || {}
+  const said = `${t.ask?.text || ''}\n${a.request || ''}\n${a.answer || ''}`
+  const ids = [a.pr, ...[...said.matchAll(/(?:#|pull-?requests\/|\bPR\s*#?\s*)(\d{3,6})\b/gi)].map(x => x[1])].map(Number).filter(Boolean)
+  const id = ids.find(n => prs[n]) || (ticket && openPrFor(ticket, prs)?.id)
+  const p = id && prs[id]
+  return p ? { id: Number(id), title: p.title, branch: p.branch, url: p.url } : null
 }
 
 // the answer agent's answer tool (exported for tests)
@@ -1235,8 +1676,11 @@ export async function onAnswer (chat, a) {
   const t = taskOfChat(chat.id)
   if (!t || t.kind !== 'ask') return failed('This chat has no question any more; nothing was recorded.')
   if (a.needsBuilder && !a.builderWhy?.trim()) return failed('Say in builderWhy why a builder is needed, then call answer again.')
-  const ticket = String(a.ticket || '').toUpperCase().match(TICKET_RE)?.[1] || ''
-  t.result = { ...a, ticket, at: Date.now() }
+  if (t.ask.triage && (!a.size || typeof a.clear !== 'boolean')) return failed('This is a triaged bug: say in size how big the fix is (small, medium or large) and in clear whether what is wrong and what right looks like are both clear, then call answer again.')
+  if ((t.ask.jira || t.ask.space) && (!a.asks || !a.request?.trim())) return failed(`This came from ${t.ask.jira ? 'a Jira mention' : 'Google Chat'}: say in asks whether it is a question, an issue, a feature or other, and in request what they ask for in one line, then call answer again.`)
+  const ticket = String(a.ticket || t.ask.jira?.key || '').toUpperCase().match(TICKET_RE)?.[1] || ''
+  const pr = prOfAsk(t, a, ticket)
+  t.result = { ...a, ticket, pr, merge: !!pr && (a.merge ?? MERGE_ASK.test(t.ask.text || '')), at: Date.now() }
   t.reported = true
   t.reportedAt = Date.now()
   changed()
@@ -1280,20 +1724,95 @@ const clip = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); 
 
 // A new question. From Google Chat: { text, from, space, message, thread, dm, spaceName, url, at }; the same message
 // twice gives the task already made. From the user: just { text }.
-export function ask ({ text: said, question = '', from = '', space = '', message = '', thread = '', dm = false, spaceName = '', url = '', at = '' } = {}) {
+// From a Jira comment that mentions the user (fromMention): jira = { key, commentId, summary, status, type, priority,
+// assignee, yours, fromId }.
+export function ask ({ text: said, question = '', from = '', space = '', message = '', thread = '', dm = false, spaceName = '', url = '', at = '', jira: onJira = null, gist = '', triage: bug = null } = {}) {
   const body = String(said || '').trim()
   if (!body) throw http(400, 'There is no question')
   if (message) {
     const same = st.tasks.find(t => t.kind === 'ask' && t.ask?.message === message)
     if (same) return view(same)
   }
-  const who = from || (space ? 'Someone' : 'You')
-  const t = newTask({ kind: 'ask', status: 'queued', title: `${who === 'You' ? 'Your question' : who}: ${clip(body, 70)}`.slice(0, 90), ask: { text: body.slice(0, 4000), question, from: who, space, message, thread, dm, spaceName, url, at } })
-  log(t, space ? `Asked by ${who} in Google Chat` : 'You asked it here')
+  const who = from || (space || onJira ? 'Someone' : 'You')
+  const title = bug ? `Triage ${onJira.key}: ${clip(onJira.summary || body, 60)}` : onJira ? `${who} on ${onJira.key}: ${clip(gist || body, 60)}` : `${who === 'You' ? 'Your question' : who}: ${clip(body, 70)}`
+  const t = newTask({ kind: 'ask', status: 'queued', title: title.slice(0, 90), ask: { text: body.slice(0, 4000), question, from: who, space, message, thread, dm, spaceName, url, at, ...(onJira ? { jira: onJira } : {}), ...(bug ? { triage: bug } : {}) }, ...(bug ? { planOrder: 900 } : {}) })
+  log(t, bug ? `Picked up to triage: an unassigned ${onJira.type || 'bug'}${bug.isNew ? ', new' : ' from the backlog'}, ${onJira.priority || 'no'} priority` : onJira ? `${who} mentioned you in a comment on ${onJira.key} in Jira` : space ? `Asked by ${who} in Google Chat` : 'You asked it here')
   changed()
   pump()
   return view(t)
 }
+
+// A Jira comment that mentions the user (mentions.js): the answer agent works out what they ask for and answers it.
+// A builder already on that ticket hears it too.
+export function fromMention (m) {
+  if (cfg.jiraMentions === false) return null
+  const t = ask({
+    text: m.text || '(the comment only mentions you)', gist: m.gist, from: m.from, url: m.url, at: m.at, message: `jira:${m.commentId}`,
+    jira: { key: m.key, commentId: m.commentId, summary: m.summary, status: m.status, type: m.type, priority: m.priority, assignee: m.assignee, yours: !!m.yours, fromId: m.fromId }
+  })
+  notify({ title: `${m.from} mentioned you on ${m.key}`.slice(0, 60), body: `${clip(m.gist || m.text, 150)} · Agent Hub is working out what they need.` })
+  const live = st.tasks.find(x => x.kind !== 'ask' && ticketOf(x) === m.key && LIVE.includes(x.status) && x.chatId && agent.getChat(x.chatId))
+  if (live) agent.noteForNextTurn(live.chatId, `${m.from} mentioned the user in a Jira comment on ${m.key}: "${clip(m.text, 600)}" (${m.url}). The answer agent is looking at it; if it is about your work, take it into account.`)
+  agent.hooks.emit('task_event', { text: `${m.from} mentioned the user in a Jira comment on ${m.key} (${m.yours ? "the user's ticket" : `assigned to ${m.assignee || 'nobody'}`}): "${clip(m.text, 300)}". The answer agent is working out what they ask for; do not start another task for it.`, low: true })
+  return t
+}
+// A Google Chat DM or @mention (brain/index.js scoutGoogle, every few minutes, all the time): straight to the answer
+// agent, which says what they want and drafts the reply; the Brain only hears of it, as news it can plan around.
+// A bare acknowledgement goes nowhere (chatter).
+const ACK_WORDS = new Set(('ok okay okie okk k kk thanks thank you thx ty tysm thnx done noted sure got it on will do great nice cool perfect ' +
+  'np no problem welcome youre ur ji jee g haan han hn theek thik hai h acha achha accha bhai bro sir alright right yes yeah yep yup nope ' +
+  'hello hi hey salam assalam o alaikum aoa good morning night evening bye see ya later lol haha hehe').split(' '))
+export function chatter (text) {
+  const raw = String(text || '')
+  if (raw.includes('?')) return false
+  const words = raw.toLowerCase().replace(/[\p{Extended_Pictographic}\p{P}\p{S}]+/gu, ' ').trim().split(/\s+/).filter(Boolean)
+  return words.length <= 6 && words.every(w => ACK_WORDS.has(w.replace(/'/g, '')))
+}
+export function fromChat (m) {
+  if (cfg.chatQuestions === false || chatter(m.text)) return null
+  const had = m.message && st.tasks.find(x => x.kind === 'ask' && x.ask?.message === m.message)
+  if (had) return view(had) // read again: it already has its task, and the Brain already heard of it
+  const t = ask({ text: m.text, from: m.from || 'Someone', space: m.space, message: m.message, thread: m.thread, dm: !!m.dm, spaceName: m.spaceName, url: m.url, at: m.at })
+  agent.hooks.emit('task_event', { text: `${t.ask.from} wrote to the user in Google Chat (${t.ask.dm ? 'a DM' : t.ask.spaceName || 'a space'}): "${clip(m.text, 300)}". The answer agent has it (${t.id}): it works out what they want and drafts the reply, which the user sends from the task card. Do not call answer_question or draft a reply for it; plan around it only if it changes the day.`, low: true })
+  return t
+}
+// ---------- triage of unassigned bugs (triage.js; the user's decision, 2026-12-13) ----------
+// The answer agent reads each bug and says what it is, where it lives and how big it is. A new bug it calls small and
+// clear gets a builder by itself (at most triage.autoStartPerDay a day); the rest wait for the user's Start builder.
+// The tickets stay unassigned: no Jira move, time log or comment from Agent Hub on them (task.unassigned).
+const triageCfg = () => ({ ...triage.DEFAULTS, ...(cfg.triage || {}) })
+export function fromTriage (bug) {
+  if (st.tasks.some(x => LIVE.includes(x.status) && (x.ask?.jira?.key === bug.key || ticketOf(x) === bug.key))) return null
+  return ask({
+    text: `${bug.key} ${bug.summary}`, from: 'Triage', url: bug.url, at: bug.created, message: `triage:${bug.key}`,
+    jira: { key: bug.key, summary: bug.summary, status: bug.status, type: bug.type, priority: bug.priority, assignee: '', yours: false },
+    triage: { isNew: bug.isNew, reporter: bug.reporter, labels: bug.labels }
+  })
+}
+// a builder by itself: a new bug the answer agent calls small and clear, a fix it is fairly sure of, within the day's budget
+export const autoStartable = (t, r) => !!(t.ask?.triage?.isNew && r?.asks === 'issue' && r.size === 'small' && r.clear === true && r.needsBuilder && r.confidence !== 'low')
+async function maybeAutoStart (t) {
+  const r = t.result
+  if (t.autoTried || !autoStartable(t, r)) return
+  t.autoTried = true
+  if (!triage.takeAutoStart(triageCfg())) { log(t, `Small and clear, but today's ${triageCfg().autoStartPerDay} builders started by themselves are used up: tap Start builder`); return changed() }
+  try {
+    await askToBuilder(t.id, { ticket: t.ask.jira.key, mode: r.builderMode || 'build', auto: true })
+    notify({ title: `${t.ask.jira.key}: a builder started`.slice(0, 60), body: `A small, clear bug from triage: ${clip(r.request || t.ask.jira.summary, 140)}. The ticket stays unassigned.`, chatId: t.chatId })
+  } catch (e) { log(t, `Could not start a builder by itself: ${e.message}`); changed() }
+}
+export const triageStatus = () => triage.status()
+export const checkTriageNow = () => triage.check({ cfg: triageCfg(), onBug: fromTriage })
+// which model reviewed this round, and why: on the task's log and its scorecard
+agent.hooks.on('reviewer_model', ({ chatId, model, why }) => {
+  const t = taskOfChat(chatId)
+  if (!t) return
+  ;(t.reviewers ||= []).push({ at: Date.now(), model, why })
+  log(t, `code-review by ${/opus/i.test(model) ? 'Opus' : /haiku/i.test(model) ? 'Haiku' : 'Sonnet'}: ${why}`)
+  changed()
+})
+export const mentionStatus = () => mentions.status()
+export const checkMentionsNow = () => mentions.check({ onMention: fromMention })
 
 async function launchAsk (t) {
   Object.assign(t, { status: 'running', startedAt: Date.now(), note: '', reported: false, reminded: false, round: (t.round || 0) + 1 })
@@ -1320,6 +1839,22 @@ async function launchAsk (t) {
 
 function askPrompt (t, sha) {
   const a = t.ask
+  if (a.triage) {
+    const j = a.jira
+    return `Triage this unassigned ${j.type || 'bug'}: nobody asked, Agent Hub picked it up so the user may fix it. ${j.key} "${j.summary}" (${[j.status, j.priority && `${j.priority} priority`, a.triage.reporter && `reported by ${a.triage.reporter}`].filter(Boolean).join(', ')}) · ${a.url}
+
+This folder is ${repo.remote}/${repo.baseBranch} at ${sha || 'its latest commit'}, read-only. Read ${j.key} with jira_issue and its attachments, find where in the code it lives, check the data when it helps, then call answer: asks (usually issue), request (what is wrong, in one line), size and clear, and for a builder a brief with the files and the fix. No reply is needed; if you write one, it is a short comment for the ticket that the user may post.`
+  }
+  if (a.jira) {
+    const j = a.jira
+    return `${a.from} mentioned the user in a Jira comment on ${j.key} "${j.summary}" (${[j.type, j.status, j.priority && `${j.priority} priority`].filter(Boolean).join(', ')}; ${j.yours ? 'assigned to the user' : `assigned to ${j.assignee || 'nobody'}`})${a.at ? `, ${new Date(a.at).toLocaleString('en-GB')}` : ''} · ${a.url}:
+
+"""
+${a.text}
+"""
+
+This folder is ${repo.remote}/${repo.baseBranch} at ${sha || 'its latest commit'}, read-only. Read ${j.key} with jira_issue first (the comment may follow earlier ones), work out what ${a.from} wants from the user (asks and request), look into it, then call answer. The reply goes to ${a.from} as a comment on ${j.key}.`
+  }
   const who = a.from === 'You' ? 'The user asks' : `${a.from} asked the user ${a.dm ? 'in a direct message on Google Chat' : `in ${a.spaceName || 'a space'} on Google Chat`}`
   return `${who}${a.at ? ` (${new Date(a.at).toLocaleString('en-GB')})` : ''}${a.url ? ` · ${a.url}` : ''}:
 
@@ -1330,8 +1865,19 @@ ${a.question ? `\nThe Brain's reading of it: ${a.question}\n` : ''}
 This folder is ${repo.remote}/${repo.baseBranch} at ${sha || 'its latest commit'}, read-only.${a.space ? ' If the message refers to something said earlier, read the thread with chat_thread first.' : ' The user asked this here themselves, so there is no one to reply to: leave reply out.'} Answer it, then call answer.`
 }
 
+const SEND_WORDS = /\b(post|send)\b/i
 function askTurnEnd (t, { chatId, ok, last, stopped }) {
   const setAnswer = r => { t.result = { confidence: 'low', needsBuilder: false, ...r, at: Date.now() }; t.reportedAt = Date.now() }
+  // the user wrote in this chat after the answer, and the turn ended with no new answer: once, ask for one, so the
+  // reply on the card fits what they said
+  const toldNothing = t.followUpAt && (t.result?.at || 0) < t.followUpAt
+  if (!t.reported && toldNothing && ok && !stopped && t.followUpReminded !== t.followUpAt && !t.ask.replySentAt) {
+    t.followUpReminded = t.followUpAt
+    try { agent.send(chatId, 'The user wrote to you after your answer, and you did not call answer again. Call answer now with your whole updated answer, the reply rewritten to fit what they said: only what answer gives reaches their card.') } catch {}
+    return changed()
+  }
+  // their message asked to send the reply ("post it") and the new answer agrees: Agent Hub sends it, as on a tap
+  const sendNow = t.reported && t.result?.send && t.followUpAt && t.result.at >= t.followUpAt && SEND_WORDS.test(t.followUpText || '') && t.result.reply && !t.ask.replySentAt
   if (t.reported) {
     t.reported = false
     Object.assign(t, { status: 'ready', finishedAt: Date.now(), error: '' })
@@ -1359,29 +1905,50 @@ function askTurnEnd (t, { chatId, ok, last, stopped }) {
   if (t.status === 'ready' && r && t.toldAt !== r.at) {
     t.toldAt = r.at
     log(t, `Answered, ${r.confidence} confidence${r.needsBuilder ? ` · needs a builder: ${r.builderWhy}` : ''}`)
-    notify({ title: `Answer ready: ${t.ask.from === 'You' ? 'your question' : t.ask.from}`.slice(0, 60), body: r.needsBuilder ? `Needs a builder: ${r.builderWhy}` : r.answer, chatId })
+    notify({
+      title: (t.ask.triage ? `Triage ${t.ask.jira.key}: ${r.size || ''} ${(ASKS[r.asks] || 'bug').toLowerCase()}`.replace(/\s+/g, ' ') : t.ask.jira ? `${ASKS[r.asks] || 'Mention'} from ${t.ask.from} on ${t.ask.jira.key}` : t.ask.space ? `${ASKS[r.asks] || 'Message'} from ${t.ask.from} in Chat` : 'Answer ready: your question').slice(0, 60),
+      body: `${(t.ask.jira || t.ask.space) && r.request ? `${r.request} · ` : ''}${r.needsBuilder ? `Needs a builder: ${r.builderWhy}` : r.answer}`,
+      chatId
+    })
     agent.hooks.emit('task_event', { text: `The answer agent answered ${t.ask.from === 'You' ? "the user's own question" : `${t.ask.from}'s question`} "${clip(t.ask.text, 160)}": ${clip(r.answer, 300)}${r.needsBuilder ? ` It says a builder is needed: ${r.builderWhy}.` : ''} Its reply waits on the task card for the user's Send; do not draft another.`, low: true })
+    if (t.ask.triage) maybeAutoStart(t)
   }
   if (t.status !== 'running') t.phase = ''
   changed()
   pump()
+  if (sendNow) {
+    sendAskReply(t.id).then(
+      line => agent.postItem(chatId, `**Agent Hub** · ${line}, as you asked: "${clip(t.ask.replySent, 300)}"`),
+      e => agent.postItem(chatId, `**Agent Hub** · Not sent: ${e.message}. Tap Send reply on the card.`, 'error'))
+  }
 }
 
 // Send the reply to the person who asked, in Google Chat: only from the user's tap. text: the user's edit.
 export async function sendAskReply (id, { text: edited } = {}) {
   const t = must(id)
   if (t.kind !== 'ask') throw http(409, 'This task is not a question')
-  if (!t.ask.space) throw http(409, 'This question was not asked in Google Chat; copy the reply instead')
+  const j = t.ask.jira
+  if (!t.ask.space && !j) throw http(409, 'This question was not asked in Google Chat or Jira; copy the reply instead')
   if (t.ask.replySentAt) throw http(409, `The reply was already sent to ${t.ask.from}`)
   if (busyChat(t) || t.status === 'running') throw http(409, 'The answer agent is still working')
   if (t.acting) throw http(409, `Already busy: ${t.acting}`)
-  const body = String(edited ?? t.result?.reply ?? '').trim()
+  let body = String(edited ?? t.result?.reply ?? '').trim()
   if (!body) throw http(400, 'There is no reply to send')
+  // on Jira the reply mentions the person who asked (a real mention, which notifies them), unless it already does
+  const them = j?.fromId ? [{ as: t.ask.from, accountId: j.fromId, name: t.ask.from }] : []
+  if (j && them.length && !new RegExp(`@${t.ask.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`, 'i').test(body)) body = `@${t.ask.from} ${body}`
   t.acting = 'sending the reply'
   changed()
+  let url = ''
   try {
-    const g = await import('../mcp/gchat.js')
-    await g.replyTo(t.ask.space, t.ask.dm ? '' : t.ask.thread, body)
+    if (j) {
+      const me = await jira.whoAmI()
+      if (!me.isConfigured) throw new Error(`the Jira token in .env belongs to ${me.name}, not you`)
+      url = (await jira.addComment(j.key, jira.toAdf(body, them))).url
+    } else {
+      const g = await import('../mcp/gchat.js')
+      await g.replyTo(t.ask.space, t.ask.dm ? '' : t.ask.thread, body)
+    }
   } catch (e) {
     log(t, `Sending the reply failed: ${e.message}`)
     throw http(502, `Not sent: ${e.message}`)
@@ -1389,39 +1956,48 @@ export async function sendAskReply (id, { text: edited } = {}) {
     t.acting = ''
     changed()
   }
-  Object.assign(t.ask, { replySentAt: Date.now(), replySent: body })
-  const line = `Sent the reply to ${t.ask.from} in Google Chat`
+  Object.assign(t.ask, { replySentAt: Date.now(), replySent: body, ...(url ? { replyUrl: url } : {}) })
+  const line = t.ask.triage ? `Commented on ${j.key} in Jira` : j ? `Replied to ${t.ask.from} on ${j.key} in Jira` : `Sent the reply to ${t.ask.from} in Google Chat`
   log(t, line)
-  audit(t, 'Send Google Chat reply', `${t.ask.from} (${t.ask.spaceName || t.ask.space}): ${body}`)
+  audit(t, j ? 'Reply in Jira' : 'Send Google Chat reply', j ? `${j.key}, to ${t.ask.from}: ${body}` : `${t.ask.from} (${t.ask.spaceName || t.ask.space}): ${body}`)
   if (!t.result?.needsBuilder || t.builderTaskId) Object.assign(t, { status: 'done', doneAt: Date.now() })
   if (t.chatId && agent.getChat(t.chatId)) agent.noteForNextTurn(t.chatId, `the user sent this reply to ${t.ask.from}: "${clip(body, 400)}".`)
-  agent.hooks.emit('task_event', { text: `The user sent ${t.ask.from} the reply to their question in Google Chat.`, low: true })
+  agent.hooks.emit('task_event', { text: `The user sent ${t.ask.from} the reply to their question ${j ? `on ${j.key} in Jira` : 'in Google Chat'}.`, low: true })
   changed()
   return line
 }
 
 // Start builder: a ticket task (a builder's commits and PR go under a ticket) whose brief is what the answer agent
 // found. ticket: the user's choice, else the one the answer named. mode: build or investigate, else the answer's.
-export async function askToBuilder (id, { ticket, mode } = {}) {
+export async function askToBuilder (id, { ticket, mode, pr, auto = false } = {}) {
   const t = must(id)
   if (t.kind !== 'ask') throw http(409, 'This task is not a question')
   if (busyChat(t) || t.status === 'running') throw http(409, 'The answer agent is still working')
   const had = t.builderTaskId && find(t.builderTaskId)
   if (had && LIVE.includes(had.status)) throw http(409, `A builder is already on it: "${had.title}"`)
   const r = t.result || {}
+  // about one of the user's open PRs: the work goes on that PR's own branch, not a new one
+  const prId = Number(pr) || (!ticket && r.pr?.id) || 0
+  if (prId) return askToPr(t, prId, mode || r.builderMode || 'build')
   const key = String(ticket || r.ticket || '').trim().toUpperCase()
   if (!/^[A-Z][A-Z0-9]+-\d+$/.test(key)) throw http(400, 'Which Jira ticket is this work for (FM-1234)? A builder\'s commits and PR go under a ticket.')
   const how = mode || r.builderMode || 'build'
   const brief = [
-    `${t.ask.from === 'You' ? 'The user asked' : `${t.ask.from} asked the user in Google Chat`}: "${clip(t.ask.text, 800)}"`,
+    `${t.ask.triage ? `Agent Hub triaged this unassigned ${t.ask.jira.type || 'bug'} (${t.ask.url}); the ticket stays unassigned, so do not move it, log time on it or comment on it` : t.ask.from === 'You' ? 'The user asked' : t.ask.jira ? `${t.ask.from} mentioned the user in a Jira comment on ${t.ask.jira.key} (${t.ask.url})` : `${t.ask.from} asked the user in Google Chat`}: "${clip(t.ask.text, 800)}"`,
+    r.asks && `What they ask for: ${ASKS[r.asks]}${r.request ? `: ${r.request}` : ''}`,
     `The answer agent found (${r.confidence || 'low'} confidence): ${r.answer || 'nothing yet'}`,
     r.brief && `Its brief for you: ${r.brief}`,
     r.builderWhy && `Why a builder: ${r.builderWhy}`
   ].filter(Boolean).join('\n')
   const open = st.tasks.find(x => x.ticket === key && LIVE.includes(x.status))
   let b
-  if (open && open.status !== 'offered') throw http(409, `${key} already has a task: "${open.title}" (${open.status}). Tell its builder in that chat.`)
-  if (open) {
+  if (open && (['running', 'queued'].includes(open.status) || busyChat(open))) throw http(409, `${key} already has a builder on it: "${open.title}". Tell it in that chat.`)
+  if (open && open.status !== 'offered') {
+    // a ticket task that finished (or waits): it opens again in its own chat, with the question as what to do next
+    Object.assign(open, { status: 'queued', queuedAt: Date.now(), notBefore: 0, mode: how, fromAsk: t.id, followUp: `${brief}\n\nDo what they ask, then run the code-review skill and the qa agent as in your instructions, then call report_result. Do not commit.` })
+    log(open, `From a question${t.ask.from === 'You' ? '' : ` by ${t.ask.from}`}: you tapped Start builder, so it opens again here`)
+    b = open
+  } else if (open) {
     Object.assign(open, { brief, briefFrom: 'ask', fromAsk: t.id })
     start(open.id, { mode: how })
     b = open
@@ -1432,13 +2008,49 @@ export async function askToBuilder (id, { ticket, mode } = {}) {
       tk = { key, summary: f.summary || key, type: f.issuetype?.name, priority: f.priority?.name, labels: f.labels || [], status: f.status?.name }
     }
     b = ticketTask(tk, { mode: how })
-    Object.assign(b, { brief, briefFrom: 'ask', fromAsk: t.id })
-    log(b, `From a question${t.ask.from === 'You' ? '' : ` by ${t.ask.from}`}: you tapped Start builder`)
+    Object.assign(b, { brief, briefFrom: 'ask', fromAsk: t.id, ...(t.ask.triage ? { unassigned: true, planOrder: 900 } : {}) })
+    log(b, t.ask.triage ? `From triage: ${auto ? 'a small, clear new bug, started by itself' : 'you tapped Start builder'}` : `From a question${t.ask.from === 'You' ? '' : ` by ${t.ask.from}`}: you tapped Start builder`)
   }
   t.builderTaskId = b.id
   const line = `A builder ${how === 'investigate' ? 'investigates' : 'works on'} ${key}, starting from the answer`
   log(t, line)
-  if (!r.reply || !t.ask.space || t.ask.replySentAt) Object.assign(t, { status: 'done', doneAt: Date.now() })
+  if (!r.reply || !(t.ask.space || t.ask.jira) || t.ask.replySentAt) Object.assign(t, { status: 'done', doneAt: Date.now() })
+  changed()
+  pump()
+  return line
+}
+
+// Start builder for a question about one of the user's open PRs: that PR's own task opens again in its chat and
+// worktree (or a new task on the PR's branch, when it has none). For "merge develop in", Agent Hub's code merges it
+// there first, and a builder only resolves the conflicts (launch, mergeDevelop).
+function askToPr (t, prId, how) {
+  const r = t.result || {}
+  const p = (load('prwatch.json', {}).prs || {})[prId]
+  if (!p) throw http(404, `PR #${prId} is not one of your open PRs`)
+  const merge = !!r.merge
+  const live = st.tasks.find(x => x.kind !== 'ask' && x.pr === prId && LIVE.includes(x.status))
+  if (live && (['running', 'queued'].includes(live.status) || busyChat(live))) throw http(409, `A builder is already on PR #${prId}: "${live.title}". Tell it in that chat.`)
+  const who = t.ask.from === 'You' ? 'You asked' : `${t.ask.from} asked${t.ask.space ? ' in Google Chat' : t.ask.jira ? ` on ${t.ask.jira.key}` : ''}`
+  const brief = [
+    `${who}: "${clip(t.ask.text, 800)}"`,
+    r.request && `What they ask for: ${r.request}`,
+    `The answer agent found: ${r.answer || 'nothing yet'}`,
+    r.brief && `Its brief for you: ${r.brief}`
+  ].filter(Boolean).join('\n')
+  const todo = `${brief}\n\nDo what they ask on this PR, then run the code-review skill and the qa agent as in your instructions, then call report_result. Do not commit.`
+  const what = merge ? 'Merge develop' : `Work on PR #${prId}`
+  let b = live
+  if (b) {
+    Object.assign(b, { status: 'queued', queuedAt: Date.now(), notBefore: 0, mode: how, fromAsk: t.id, followUp: todo, mergeBase: merge, okToMerge: undefined })
+    log(b, `From a question: you tapped ${what}, so it opens again here`)
+  } else {
+    b = newTask({ kind: 'pr-work', pr: prId, branch: p.branch, prTitle: p.title, prUrl: p.url, onRemote: true, title: `#${prId} ${shortTitle(p.title)}`.slice(0, 80), status: 'queued', mode: how, brief, briefFrom: 'ask', fromAsk: t.id, mergeBase: merge })
+    log(b, `From a question: you tapped ${what}`)
+  }
+  t.builderTaskId = b.id
+  const line = merge ? `Agent Hub merges ${repo.baseBranch} into PR #${prId}'s branch; a builder resolves any conflicts` : `A builder works on PR #${prId}, starting from the answer`
+  log(t, line)
+  if (!r.reply || !(t.ask.space || t.ask.jira) || t.ask.replySentAt) Object.assign(t, { status: 'done', doneAt: Date.now() })
   changed()
   pump()
   return line
@@ -1456,6 +2068,7 @@ export function startTasks () {
     else Object.assign(t, { status: 'queued', queuedAt: Date.now(), followUp: 'Agent Hub restarted while you were working on this task. Check where you got to (git status, git diff) and carry on, then call report_result. Its check of code-review and QA counts only source files in this worktree, not tests, docs or files elsewhere (a fix to that check came with this restart): if both already ran after your last source change, do not run them again, just report.' })
   }
   for (const t of st.tasks) t.acting = ''
+  setTimeout(() => { try { backfillYou() } catch (e) { console.warn('score backfill:', e.message) } }, 5e3).unref()
   // a task's files committed outside Agent Hub since its report (by hand, or by Claude on the user's ask): marked
   // committed, so its card stops offering Commit & push
   for (const t of st.tasks) {
@@ -1485,6 +2098,14 @@ export function startTasks () {
   setTimeout(pump, 20e3)
   setTimeout(() => pollJira(), 40e3)
   setInterval(() => pollJira(), cfg.jiraEveryMinutes * 60e3)
+  if (cfg.jiraMentions !== false) {
+    setTimeout(() => mentions.check({ onMention: fromMention }), 60e3)
+    setInterval(() => mentions.check({ onMention: fromMention }), cfg.mentionsEveryMinutes * 60e3)
+  }
+  if (triageCfg().enabled) {
+    setTimeout(() => checkTriageNow(), 120e3)
+    setInterval(() => checkTriageNow(), triageCfg().everyMinutes * 60e3)
+  }
   setInterval(watchLong, 5 * 60e3)
   setInterval(watchReady, 2 * 60e3)
 }

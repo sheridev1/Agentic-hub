@@ -61,7 +61,8 @@ export async function changedFiles (cwd) {
 }
 export async function checkCommitTarget (repo, { path: dir, branch, files }) {
   const all = await worktrees(repo)
-  const norm = p => path.resolve(p).toLowerCase()
+  // real paths: git lists a worktree under its real path, which differs behind a symlink (macOS: /var is /private/var)
+  const norm = p => { try { return fs.realpathSync.native(p).toLowerCase() } catch { return path.resolve(p).toLowerCase() } }
   const wt = all.find(w => norm(w.path) === norm(dir || repo.path))
   if (!wt) throw new Error(`${dir} is not ${repo.name}'s checkout or one of its worktrees`)
   if (!branch || wt.branch !== branch) throw new Error(`${wt.path} is on ${wt.branch || 'a detached HEAD'}, not ${branch}`)
@@ -84,17 +85,29 @@ export async function commitAndPush (repo, { path: dir, branch, remoteBranch = b
   if (!sha) {
     // a plain commit of the index, which is what the pre-commit hook (lint-staged) expects, so nothing else may be
     // staged (checked before staging anything, so a refusal leaves the checkout as it was)
+    // a merge left open (develop merged in, its conflicts resolved by a builder) is finished as the merge commit: what
+    // the merge staged from develop goes in with it, so only then may other files be staged
+    const inMerge = await merging(cwd)
     const want = new Set(files.map(f => f.replace(/\\/g, '/')))
-    const other = (await git(cwd, 'diff', '--cached', '--name-only')).split('\n').filter(f => f && !want.has(f))
+    const other = inMerge ? [] : (await git(cwd, 'diff', '--cached', '--name-only')).split('\n').filter(f => f && !want.has(f))
     if (other.length) throw new Error(`Other files are staged in ${cwd}: ${other.join(', ')}. Unstage them, or list them too.`)
+    if (inMerge) {
+      const marked = files.filter(f => { try { return CONFLICT_MARK.test(fs.readFileSync(path.join(cwd, f), 'utf8')) } catch { return false } })
+      if (marked.length) throw new Error(`Conflict markers are still in ${marked.join(', ')}`)
+    }
     // a deleted file can't be named to git add (gone from disk, and from the index once its deletion is staged):
     // stage its removal with git rm --cached instead, which is a no-op when that is already staged
     const there = files.filter(f => fs.existsSync(path.join(cwd, f)))
     const gone = files.filter(f => !there.includes(f))
     if (there.length) await exec('git', ['add', '--', ...there], { cwd, env, windowsHide: true, timeout: 120e3 })
     if (gone.length) await exec('git', ['rm', '--cached', '--ignore-unmatch', '-q', '--', ...gone], { cwd, env, windowsHide: true, timeout: 120e3 })
-    // the hooks (lint-staged, commit-msg format) can take minutes on a busy laptop
-    await exec('git', ['commit', '-m', message], { cwd, env, windowsHide: true, timeout: 600e3, maxBuffer: 50e6 }).catch(e => {
+    if (inMerge) {
+      const left = await unmerged(cwd)
+      if (left.length) throw new Error(`The merge still has conflicts in ${left.join(', ')}: resolve them and list them too`)
+    }
+    // the hooks (lint-staged, commit-msg format) can take minutes on a busy laptop. A merge of develop skips them: they
+    // would lint every file develop brought in, and develop's own lint errors would block the merge commit
+    await exec('git', ['commit', ...(inMerge ? ['--no-verify'] : []), '-m', message], { cwd, env, windowsHide: true, timeout: 600e3, maxBuffer: 50e6 }).catch(e => {
       throw new Error(`git commit failed: ${(e.stderr || e.stdout || e.message).trim().split('\n').slice(-6).join(' ')}`)
     })
     sha = (await git(cwd, 'rev-parse', '--short', 'HEAD')).trim()
@@ -162,6 +175,31 @@ export async function behindRemote (cwd, remote, branch) {
   await exec('git', ['fetch', '-q', remote, branch], { cwd, env, windowsHide: true, timeout: 120e3 })
   return Number((await git(cwd, 'rev-list', '--count', `HEAD..${remote}/${branch}`)).trim()) || 0
 }
+// A merge in progress in this checkout (MERGE_HEAD), and the files it still has conflicts in
+export const merging = cwd => git(cwd, 'rev-parse', '-q', '--verify', 'MERGE_HEAD').then(() => true, () => false)
+export const unmerged = async cwd => (await git(cwd, 'diff', '--name-only', '--diff-filter=U').catch(() => '')).split('\n').filter(Boolean)
+const CONFLICT_MARK = /^(<{7}|>{7}) /m
+
+// Merge the base branch (develop) into a task's branch, in its worktree, the way the team does by hand. Up to date:
+// nothing ({ behind: 0 }). No conflicts: a merge commit with this message, not pushed ({ behind, sha }). Conflicts: the
+// merge stays open with them listed ({ behind, conflicts }), for a builder to resolve; Commit & push then finishes it.
+// Anything else (local changes the merge would overwrite) undoes the merge and throws.
+export async function mergeBase (cwd, remote, base, message) {
+  if (await merging(cwd)) throw new Error('a merge is already in progress in this worktree')
+  await exec('git', ['fetch', '-q', remote, base], { cwd, env, windowsHide: true, timeout: 120e3 })
+  const behind = Number((await git(cwd, 'rev-list', '--count', `HEAD..${remote}/${base}`)).trim()) || 0
+  if (!behind) return { behind: 0 }
+  try {
+    await exec('git', ['merge', '--no-ff', '-m', message, `${remote}/${base}`], { cwd, env: { ...env, GIT_MERGE_AUTOEDIT: 'no' }, windowsHide: true, timeout: 600e3, maxBuffer: 50e6 })
+    return { behind, sha: (await git(cwd, 'rev-parse', '--short', 'HEAD')).trim() }
+  } catch (e) {
+    const conflicts = await unmerged(cwd)
+    if (conflicts.length) return { behind, conflicts }
+    await exec('git', ['merge', '--abort'], { cwd, env, windowsHide: true }).catch(() => {})
+    throw new Error(`merging ${remote}/${base} failed: ${(e.stderr || e.stdout || e.message).trim().split('\n').slice(-3).join(' ')}`)
+  }
+}
+
 async function mergeRemote (cwd, remote, branch) {
   const behind = await behindRemote(cwd, remote, branch).catch(e => {
     throw new Error(`could not reach ${remote} to check ${branch} for new commits, so nothing was pushed: ${(e.stderr || e.message).trim().split('\n').slice(-1)[0]}`)

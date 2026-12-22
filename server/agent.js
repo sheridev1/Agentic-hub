@@ -8,7 +8,9 @@ import * as bitbucket from './bitbucket.js'
 import { config } from './config.js'
 import { mcpServersFor } from './dbtools.js'
 import * as deps from './deps.js'
+import * as files from './files.js'
 import * as git from './git.js'
+import * as jira from './jira.js'
 import { notify } from './notify.js'
 import { append, load, save, tail } from './store.js'
 
@@ -194,14 +196,19 @@ const NO_BUDGET_NOTE = 'There is no spending limit for this session any more. Ig
 const NO_BUDGET_MESSAGE = '[Agent Hub, not the user] The USD budget cap on this session has been removed. The "USD budget: $x/$5" notices earlier in this conversation came from that cap; they are no longer sent and nothing stops this session at $5 any more. Do not refuse or shorten work because of a budget: do the full request below.'
 
 const JIRA_NOTE = config.jira.accountId
-  ? `Jira: the user is ${config.jira.name || 'the account below'}, Jira accountId ${config.jira.accountId}, on ${config.jira.site}. The Atlassian tools may be signed in as a different person (the Claude account can be shared or switched), so never rely on currentUser() or "me": write assignee = "${config.jira.accountId}" (and the same for reporter or watcher) in JQL. If you ever write to Jira for the user, the change will show under whoever the connector is signed in as; say so first. When you have the jira_search and jira_issue tools, use them for Jira instead of the Atlassian tools: they read with the user's own login.`
+  ? `Jira: the user is ${config.jira.name || 'the account below'}, Jira accountId ${config.jira.accountId}, on ${config.jira.site}. The Atlassian tools may be signed in as a different person (the Claude account can be shared or switched), so never rely on currentUser() or "me": write assignee = "${config.jira.accountId}" (and the same for reporter or watcher) in JQL. If you ever write to Jira for the user, the change will show under whoever the connector is signed in as; say so first. When you have the jira_search and jira_issue tools, use them for Jira instead of the Atlassian tools: they read with the user's own login. The Atlassian tools list a ticket's attachments but cannot open them: save them with jira_attachments when you have it, otherwise with \`node "${jira.cliPath}" attachments <ticket key>\`, which prints each file's path for the Read tool.`
   : ''
 
 export const summarize = (name, input = {}) =>
   String(input.command ?? input.file_path ?? input.pattern ?? input.description ?? input.url ?? input.query ?? input.sql ?? input.prompt ?? JSON.stringify(input)).slice(0, 160)
 
-// Agent Hub's summary at the start of a new session (introForNextTurn) is for the session, not the chat page
-const cleanText = t => t.replace(/<agent-hub-summary>[\s\S]*?<\/agent-hub-summary>/g, '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').replace(/<\/?command-(name|message|args)>/g, ' ').trim()
+// Agent Hub's summary at the start of a new session (introForNextTurn) is for the session, not the chat page, and so
+// are the paths of files the user attached (the page shows their names)
+const cleanText = t => files.stripFilesNote(t).replace(/<agent-hub-summary>[\s\S]*?<\/agent-hub-summary>/g, '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').replace(/<\/?command-(name|message|args)>/g, ' ').trim()
+const userItem = (id, t, sub) => {
+  const names = files.filesIn(t)
+  return cleanText(t) || names.length ? [{ id, kind: 'user', text: cleanText(t), sub, ...(names.length ? { files: names } : {}) }] : []
+}
 const blockText = c => typeof c === 'string' ? c : (c || []).map(b => b.type === 'text' ? b.text : `[${b.type}]`).join('\n')
 
 const toItems = m => {
@@ -220,10 +227,10 @@ function rawItems (m) {
           : [])
   }
   if (m.type === 'user') {
-    if (typeof content === 'string') return cleanText(content) ? [{ id: base, kind: 'user', text: cleanText(content), sub }] : []
+    if (typeof content === 'string') return userItem(base, content, sub)
     return (content || []).flatMap((b, i) =>
       b.type === 'tool_result' ? [{ id: `${b.tool_use_id}:r`, kind: 'tool_result', toolUseId: b.tool_use_id, text: blockText(b.content).slice(0, 6000), isError: !!b.is_error, sub }]
-        : b.type === 'text' && cleanText(b.text) ? [{ id: `${base}:${i}`, kind: 'user', text: cleanText(b.text), sub }]
+        : b.type === 'text' ? userItem(`${base}:${i}`, b.text, sub)
           : b.type === 'image' ? [{ id: `${base}:${i}`, kind: 'user', text: '[image]', sub }]
             : [])
   }
@@ -318,6 +325,41 @@ function releaseBrowser ({ toolUseId, chatId }) {
 export const browserLock = { acquire: acquireBrowser, release: releaseBrowser } // for tests
 const isQaAgent = (tool, input) => /^(Agent|Task)$/.test(tool) && /^qa$/i.test(input?.subagent_type || '')
 
+// ---------- code-review's reviewers: Sonnet, or Opus for a big or sensitive diff (the user's decision, 2026-12-13) ----------
+// A big diff hides bugs between files, and a miss there costs most; the stronger model only where that is the case.
+// Decided once per review round, from the diff code-review reads (uncommitted, new files included); QA keeps its model.
+export const REVIEW = {
+  model: 'opus', bigFiles: 8, bigLines: 300,
+  sensitive: /(^|[/\\._-])(auth|authn|authz|authenticat\w*|authori[sz]\w*|oauth\w*|login|session|permissions?|privileges?|roles?|acl|tokens?|secrets?|passwords?|crypt\w*|security|migrations?|payments?|billing)([/\\._-]|$)/i,
+  ...config.review
+}
+// pure: which model reviews a diff of these files and lines, and why
+export function pickReviewer ({ files = [], lines = 0 }, sub, rules = REVIEW) {
+  const sensitive = files.filter(f => rules.sensitive.test(f))
+  const big = files.length >= rules.bigFiles || lines >= rules.bigLines
+  const size = `${files.length} file${files.length === 1 ? '' : 's'}, ${lines} changed line${lines === 1 ? '' : 's'}`
+  if (big) return { model: rules.model, why: `a big change: ${size}` }
+  if (sensitive.length) return { model: rules.model, why: `sensitive files: ${sensitive.slice(0, 3).join(', ')}${sensitive.length > 3 ? ` and ${sensitive.length - 3} more` : ''}` }
+  return { model: sub, why: `a normal change: ${size}` }
+}
+// pure: is code-review the latest thing that started in this chat (after the last code change and QA, within the hour)?
+export const inReview = (chat, now = Date.now()) => {
+  const r = chat?.reviewedAt || 0
+  return !!r && r >= (chat.codeChangedAt || 0) && r >= (chat.qaAt || 0) && now - r < 60 * 60e3
+}
+const reviewRounds = new Map() // chatId → the choice for its current review round
+async function reviewerModel (chat, sub) {
+  if (!inReview(chat)) return sub
+  const had = reviewRounds.get(chat.id)
+  if (had?.at === chat.reviewedAt) return had.model
+  const files = await git.changedFiles(chat.cwd).catch(() => [])
+  const size = await git.changeSize(chat.cwd, files).catch(() => ({ added: 0, removed: 0 }))
+  const pick = pickReviewer({ files, lines: size.added + size.removed }, sub)
+  reviewRounds.set(chat.id, { at: chat.reviewedAt, ...pick })
+  hooks.emit('reviewer_model', { chatId: chat.id, ...pick }) // tasks.js notes it on the task
+  return pick.model
+}
+
 // Add one of the user's MCP servers to a running session (once), keeping the ones it started with: setMcpServers
 // replaces the whole set it was given. Sub-agents started afterwards see the new tools (checked with a Haiku run).
 async function addLazyServer (chatId, name) {
@@ -342,6 +384,8 @@ async function guard (chatId, { tool_name: tool, tool_input: input, tool_use_id:
   if (tool === 'Skill' && /(^|:)verify$/.test(input?.skill || '')) update(chatId, { verifiedAt: Date.now() })
   // the task flow's gate (tasks.js): code-review and the qa agent must both run after the last code change
   if (tool === 'Skill' && /(^|:)code-review$/.test(input?.skill || '')) update(chatId, { reviewedAt: Date.now() })
+  // ...and the review lessons for the diff must have been read (scripts/lessons.mjs), so a review can't skip them
+  if (/^(Bash|PowerShell)$/.test(tool) && /\blessons\.mjs\b/.test(text)) update(chatId, { lessonsAt: Date.now() })
   // a code change counts only inside the chat's own folder: a QA helper script written to Temp is not one
   if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool) && isCode(file, chat?.cwd)) update(chatId, { codeChangedAt: Date.now() })
   const unverified = tool === 'Bash' && /\bgit\s+commit\b/.test(text) && (chat?.codeChangedAt || 0) > (chat?.verifiedAt || 0)
@@ -395,8 +439,10 @@ async function guard (chatId, { tool_name: tool, tool_input: input, tool_use_id:
   // launch, which would free the browser and count QA as done before it has started.
   const sub = kindOf(chat).subagentModel
   if (/^(Agent|Task)$/.test(tool) && input) {
+    // code-review's reviewers in a task: the stronger model for a big or sensitive diff (reviewerModel)
+    const want = sub && kindOf(chat).reviewerModels && !isQaAgent(tool, input) ? await reviewerModel(chat, sub) : sub
     const patch = {
-      ...(sub && input.model !== 'haiku' && input.model !== sub ? { model: sub } : {}),
+      ...(want && input.model !== 'haiku' && input.model !== want ? { model: want } : {}),
       ...(isQaAgent(tool, input) && input.run_in_background !== false ? { run_in_background: false } : {})
     }
     if (Object.keys(patch).length) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'Agent Hub sets how sub-agents run here', updatedInput: { ...input, ...patch } } }
@@ -454,6 +500,8 @@ function start (chat) {
     prompt: rt.inbox,
     options: {
       cwd: chat.cwd,
+      // Jira attachments and files the user attached in a chat (files.js): readable without asking, outside the repo
+      additionalDirectories: [files.filesDir, ...(extra.additionalDirectories || [])],
       model: chat.model,
       permissionMode: chat.permissionMode,
       includePartialMessages: true,
@@ -564,11 +612,14 @@ function onResult (id, rt, m) {
   rt.idleTimer = setTimeout(() => close(id), config.limits.idleMinutes * 60e3)
 }
 
-export function send (id, text, images = []) {
+// images go to the model as images; uploads (any other file: PDF, sheet, log, document) are saved on this machine and
+// the session gets their paths, to open with the Read tool or a skill
+export function send (id, text, images = [], uploads = []) {
   const chat = getChat(id)
   if (!chat) throw httpError(404, 'Chat not found')
   if (chat.worktreeRemoved) throw httpError(409, 'This task\'s worktree was removed after its PR closed, so the chat is read-only now')
   if (!fs.existsSync(chat.cwd)) throw httpError(409, `This chat's folder ${chat.cwd} is gone (its worktree was removed). Write in the chat to bring it back.`)
+  const saved = files.saveUploads(id, uploads)
   const rt = runtimes.get(id) || start(chat)
   clearTimeout(rt.idleTimer)
   rt.pending++
@@ -579,12 +630,12 @@ export function send (id, text, images = []) {
   const intro = chat.pendingIntro // a new session's summary of the old one (introForNextTurn)
   if (intro) update(id, { pendingIntro: '' })
   // what the session reads; the chat shows only text
-  const said = [intro && `<agent-hub-summary>\n[Agent Hub, not the user]\n${intro}\n</agent-hub-summary>`, toldNoBudget && NO_BUDGET_MESSAGE, note && `[Agent Hub, not the user] Since your last turn: ${note}`, text].filter(Boolean).join('\n\n')
+  const said = [intro && `<agent-hub-summary>\n[Agent Hub, not the user]\n${intro}\n</agent-hub-summary>`, toldNoBudget && NO_BUDGET_MESSAGE, note && `[Agent Hub, not the user] Since your last turn: ${note}`, text, files.filesNote(saved)].filter(Boolean).join('\n\n')
   const content = images.length
     ? [...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), { type: 'text', text: said }]
     : said
   rt.inbox.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null })
-  emit('items', { chatId: id, items: [{ id: randomUUID(), ts: Date.now(), kind: 'user', text, images: images.length }] })
+  emit('items', { chatId: id, items: [{ id: randomUUID(), ts: Date.now(), kind: 'user', text, images: images.length, ...(saved.length ? { files: saved.map(f => f.name) } : {}) }] })
   update(id, { status: 'running', title: chat.title || text.slice(0, 60) })
   clearTimeout(rt.turnTimer)
   // a kind may allow longer turns (a builder installs packages, builds, lints and tests in one turn)
@@ -832,6 +883,7 @@ export async function deleteChat (id, force) {
   if (removeTree && !force && await git.isDirty(chat.cwd)) throw httpError(409, 'The worktree has uncommitted changes. Delete anyway to discard them.')
   await close(id)
   if (removeTree) await git.removeWorktree(repoOf(chat), chat.cwd, force)
+  files.removeChatFiles(id)
   chats = chats.filter(c => c.id !== id)
   persist()
   emit('chat_deleted', { id })
@@ -887,3 +939,5 @@ export function startScheduler () {
     }
   }, 15e3)
 }
+
+export const guardForTests = guard // the PreToolUse hook, for tests

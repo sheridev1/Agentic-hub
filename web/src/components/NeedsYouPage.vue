@@ -51,6 +51,7 @@
           <q-btn flat dense no-caps class="ah-ghost" icon="content_copy" label="Copy" @click="copy(editing === 'standup' ? text : d.plan.standup)" />
           <q-btn v-if="editing !== 'standup'" flat dense no-caps class="ah-ghost" icon="edit" label="Edit" @click="edit('standup', d.plan.standup)" />
           <q-btn v-else flat dense no-caps class="ah-ghost" label="Done editing" @click="editing = ''" />
+          <q-btn v-if="!d.standupPostedAt" flat dense no-caps class="ah-ghost" icon="refresh" label="Update" :loading="busy === 'replan'" @click="update('replan')"><q-tooltip max-width="280px">Gather again and plan again, so the standup says what is true now</q-tooltip></q-btn>
           <q-space />
           <q-btn v-if="b.standupTarget" flat dense no-caps class="ah-ghost" label="Change where" @click="postStandup(true)" />
         </div>
@@ -103,6 +104,9 @@
             <q-btn v-if="x.type !== 'note'" flat dense no-caps class="ah-ghost" icon="content_copy" label="Copy" @click="copy(editing === x.id ? text : x.text)" />
             <q-btn v-if="editing !== x.id && x.type !== 'git-push'" flat dense no-caps class="ah-ghost" icon="edit" label="Edit" @click="edit(x.id, x.text)" />
             <q-btn v-else-if="editing === x.id" flat dense no-caps class="ah-ghost" label="Done editing" @click="editing = ''" />
+            <q-btn v-if="x.type === 'ppl-day'" flat dense no-caps class="ah-ghost" icon="refresh" label="Update" :loading="busy === (x.target.kind === 'end' ? 'wrap' : 'replan')" @click="update(x.target.kind === 'end' ? 'wrap' : 'replan')">
+              <q-tooltip max-width="280px">{{ x.target.kind === 'end' ? 'Write the wrap-up and this draft again from Jira and the task chats as they are now' : 'Gather again and plan again; this draft is redrafted from the new plan' }}</q-tooltip>
+            </q-btn>
             <q-space />
             <q-btn flat dense no-caps color="negative" label="Discard" :disable="busy === x.id" @click="discard(x)" />
           </div>
@@ -131,7 +135,7 @@
       <div class="ah-section-title">Clean up worktrees</div>
       <div class="ah-card q-pa-md column q-gutter-y-sm q-mb-lg">
         <div class="text-body2 text-muted">These hold nothing of yours: no changed or new files, no unpushed commits. Removing one deletes its folder only; branches stay.</div>
-        <div class="ah-scrollbox column q-gutter-y-xs" style="max-height: 320px">
+        <div class="ah-scrollbox column no-wrap q-gutter-y-xs" style="max-height: 320px">
           <q-checkbox v-for="c in cleanup" :key="c.path" v-model="toRemove" :val="c.path" dense class="ah-clean">
             <div class="column">
               <span class="text-body2 text-weight-medium">{{ c.branch }}</span>
@@ -212,6 +216,14 @@ const time = ts => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute
 
 const fail = e => $q.notify({ type: 'negative', message: e.message })
 const post = async (url, body) => { state.brain = await api(url, { method: 'POST', body: body ?? {} }) }
+// Update: the start of day gathers and plans again; the end of day writes the wrap-up again from Jira as it is now
+async function update (what) {
+  busy.value = what
+  try {
+    await post(what === 'wrap' ? '/api/brain/wrapup/update' : '/api/brain/start')
+    $q.notify({ type: 'info', message: what === 'wrap' ? 'Updating the end of day from Jira and the task chats' : 'Gathering and planning again' })
+  } catch (e) { fail(e) } finally { busy.value = '' }
+}
 
 function edit (id, current) { editing.value = id; text.value = current }
 

@@ -15,9 +15,12 @@ git(wt, 'add', '.'); git(wt, 'commit', '-q', '-m', 'init')
 fs.writeFileSync(path.join(wt, 'a.txt'), 'one\ntwo\n')
 
 setup({
-  chats: [{ id: 'c1', title: 'PR task', repo: 'web-app', cwd: wt, worktree: true, kind: 'task', status: 'idle', started: true, createdAt: Date.now(), updatedAt: Date.now(), codeChangedAt: 1000, reviewedAt: 0, qaAt: 0 }],
+  chats: [{ id: 'c1', title: 'PR task', repo: 'web-app', cwd: wt, worktree: true, kind: 'task', status: 'idle', started: true, createdAt: Date.now(), updatedAt: Date.now(), codeChangedAt: 1000, reviewedAt: 0, lessonsAt: 0, qaAt: 0 }],
   tasks: { tasks: [{ id: 'k-1', kind: 'pr-comments', pr: 6085, prTitle: 'x', chatId: 'c1', worktree: wt, branch: 'feature/FM-1-new', status: 'running', runKind: 'comments', commentIds: [1], newComments: [], log: [], title: '#6085 x' }], tickets: [] }
 })
+// one review lesson, for counting the repeats a review catches
+const lessonsFile = path.join(process.env.AGENT_HUB_DATA, 'brain', 'lessons.json')
+fs.writeFileSync(lessonsFile, JSON.stringify([{ id: 'les001', text: 'Save the selected id before an awaited load', for: ['builder', 'checker'], origin: 'review', hits: 2, caught: 0, at: 1, seenAt: 1 }]))
 const tasks = await server('tasks.js')
 const agent = await server('agent.js')
 const chat = agent.getChat('c1')
@@ -29,6 +32,9 @@ test('a ready report needs code-review, then QA, then a passing QA and a commit 
   let r = await report()
   assert.ok(r.isError && /code-review/.test(msg(r)))
   chat.reviewedAt = 2000
+  r = await report()
+  assert.ok(r.isError && /review lessons/.test(msg(r)), 'code-review alone is not enough: the lessons must be checked too')
+  chat.lessonsAt = 2000
   r = await report()
   assert.ok(r.isError && /qa agent/.test(msg(r)))
   chat.qaAt = 3000
@@ -52,6 +58,23 @@ test('an accepted report turns Commit & push on, and points out leftover files',
   assert.ok(t.result.unlisted.includes('shot.png'))
   agent.hooks.emit('turn_end', { chatId: 'c1', ok: true, text: 'done' })
   assert.equal(task().status, 'ready')
+})
+
+test('a repeat the review caught counts once for its lesson; unknown ids are left out', async () => {
+  let r = await report({ review: { ran: true, summary: 'one repeat, fixed', lessons: ['[les001]', 'nope42'] } })
+  assert.ok(!r.isError)
+  assert.deepEqual(task().lessonCatches, ['les001'])
+  assert.match(task().log.at(-1).text, /code-review caught a repeat of lesson les001/)
+  r = await report({ review: { ran: true, summary: 'again', lessons: ['les001'] } })
+  assert.deepEqual(task().lessonCatches, ['les001'], 'the same task does not count it twice')
+  assert.equal(JSON.parse(fs.readFileSync(lessonsFile, 'utf8')).find(l => l.id === 'les001').caught, 1)
+})
+
+test('without a lessons check since the last change, the gate stays off (the user may force it)', () => {
+  chat.lessonsAt = 500
+  const t = task()
+  assert.ok(!t.gate.ok && t.gate.force && /review lessons/.test(t.gate.why))
+  chat.lessonsAt = 2000
 })
 
 test('a later code change turns it off; QA older than the change can be forced by the user', () => {

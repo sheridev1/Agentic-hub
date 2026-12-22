@@ -3,7 +3,9 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import * as agent from './agent.js'
+import * as board from './board.js'
 import * as brain from './brain/index.js'
+import * as files from './files.js'
 import * as logins from './logins.js'
 import * as usage from './usage.js'
 import { config, dataDir, permissionModes, root } from './config.js'
@@ -18,7 +20,8 @@ import { watchers } from './watcher.js'
 const app = express()
 app.set('trust proxy', 'loopback')
 app.disable('x-powered-by')
-app.use(express.json({ limit: '30mb' }))
+// a message carries up to 4 images and up to 40 MB of files, as base64
+app.use(express.json({ limit: '60mb' }))
 
 const SESSION_DAYS = 30
 let sessions = load('sessions.json', {})
@@ -110,8 +113,27 @@ const check = {
     return v.map(i => IMAGE_TYPES.includes(i?.mediaType) && typeof i.data === 'string' && i.data.length < 7_000_000 && /^[A-Za-z0-9+/=]+$/.test(i.data)
       ? { mediaType: i.mediaType, data: i.data }
       : bad('Images must be png/jpeg/gif/webp base64 under 5 MB'))
+  },
+  // any other file the user attaches (PDF, sheet, document, log): saved on this machine for the agent to read
+  files: v => {
+    if (v === undefined) return []
+    if (!Array.isArray(v) || v.length > MAX_FILES) bad(`Up to ${MAX_FILES} files`)
+    let total = 0
+    const out = v.map(f => {
+      if (!(typeof f?.name === 'string' && f.name.trim() && f.name.length <= 200 && typeof f.data === 'string' && /^[A-Za-z0-9+/=]*$/.test(f.data))) bad('Each file needs a name and base64 data')
+      const bytes = Math.floor(f.data.length * 3 / 4)
+      if (bytes > files.MAX_FILE_MB * 1024 ** 2) bad(`${f.name} is over ${files.MAX_FILE_MB} MB`)
+      total += bytes
+      return { name: f.name, mediaType: typeof f.mediaType === 'string' && /^[\w.+-]+\/[\w.+-]+$/.test(f.mediaType) ? f.mediaType : 'application/octet-stream', data: f.data }
+    })
+    if (total > MAX_FILES_MB * 1024 ** 2) bad(`Files over ${MAX_FILES_MB} MB in all`)
+    return out
   }
 }
+const MAX_FILES = 10
+const MAX_FILES_MB = 40
+// a message may be only attachments; the chat then shows this as its text
+const attachedText = (text, n) => typeof text === 'string' && text.trim() ? check.text(text) : n ? `See the attached ${n > 1 ? 'files' : 'file'}.` : check.text(text)
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res)).then(out => res.json(out ?? { ok: true }), next)
 
 app.get('/api/chats', wrap(() => agent.listChats()))
@@ -125,7 +147,7 @@ app.post('/api/chats', wrap(async req => {
     permissionMode: check.mode(b.permissionMode),
     worktree: b.worktree === true
   })
-  if (b.text) agent.send(chat.id, check.text(b.text), check.images(b.images))
+  if (b.text) agent.send(chat.id, check.text(b.text), check.images(b.images), check.files(b.files))
   return chat
 }))
 
@@ -145,15 +167,18 @@ app.post('/api/chats/:id/fork', wrap(req => agent.forkChat(req.params.id)))
 app.get('/api/chats/:id/messages', wrap(req => agent.history(req.params.id)))
 // in a task's chat, "commit and push", "post the reply" and "open the PR" are done by Agent Hub (tasks.js), not sent to the builder
 app.post('/api/chats/:id/messages', wrap(async req => {
-  const text = check.text(req.body?.text)
   const images = check.images(req.body?.images)
+  const uploads = check.files(req.body?.files)
+  const attached = images.length + uploads.length
+  const text = attachedText(req.body?.text, attached)
   // a worktree removed in a clean-up (or after its PR closed) comes back on the chat's own branch when the user writes
   const back = await agent.ensureFolder(req.params.id)
   if (back) agent.postItem(req.params.id, `**Agent Hub** · This chat's worktree was removed earlier. It is back at the same place on its branch ${back}, so the conversation carries on.`)
-  if (!images.length && await tasks.command(req.params.id, text)) return { ok: true, handled: true }
+  if (!attached && await tasks.command(req.params.id, text)) return { ok: true, handled: true }
   // a task chat with a long conversation that went quiet goes on in a new session from Agent Hub's summary
   await tasks.freshIfStale(req.params.id).catch(e => console.warn(`fresh session for ${req.params.id}:`, e.message))
-  return agent.send(req.params.id, text, images)
+  tasks.youWrote(req.params.id, text) // the score covers the builder's work up to here; an answer chat rewrites its reply (tasks.js)
+  return agent.send(req.params.id, text, images, uploads)
 }))
 app.post('/api/chats/:id/stop', wrap(req => agent.stop(req.params.id)))
 app.get('/api/chats/:id/mcp', wrap(req => agent.mcpStatus(req.params.id)))
@@ -180,12 +205,15 @@ app.post('/api/watchers/:key/check', wrap(req => watcherOf(req).check()))
 const taskId = req => req.params.id
 const opt = (v, max, name) => v === undefined ? undefined : str(v, max, name)
 app.get('/api/tasks', wrap(() => tasks.status()))
+// the tickets dashboard: where each of the user's tickets is, from Jira, the tasks, the PRs and their pipelines
+app.get('/api/board', wrap(() => board.build(tasks.boardData())))
 app.get('/api/tasks/report', wrap(req => tasks.report(req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : undefined)))
 app.post('/api/tasks/poll', wrap(() => tasks.pollNow()))
 app.post('/api/tasks/:id/start', wrap(req => tasks.start(taskId(req), { mode: req.body?.mode === 'investigate' ? 'investigate' : 'build' })))
 app.post('/api/tasks/:id/close', wrap(req => tasks.dismiss(taskId(req))))
 app.post('/api/tasks/:id/complete', wrap(req => ({ message: tasks.complete(taskId(req)) })))
 app.get('/api/tasks/:id/jira', wrap(req => tasks.jiraStatus(taskId(req))))
+app.get('/api/tasks/:id/scorecard', wrap(req => tasks.scorecard(taskId(req))))
 app.post('/api/tasks/:id/jira', wrap(async req => ({ message: await tasks.jiraMove(taskId(req), str(req.body?.transition, 20, 'transition')) })))
 app.post('/api/tasks/:id/commit', wrap(async req => ({ message: await tasks.commitPush(taskId(req), { message: opt(req.body?.message, 2000, 'message'), force: req.body?.force === true }) })))
 app.post('/api/tasks/:id/reply', wrap(async req => {
@@ -200,7 +228,7 @@ app.post('/api/tasks/:id/remove-worktree', wrap(async req => ({ message: await t
 // and Start builder with what it found
 app.post('/api/tasks/ask', wrap(req => tasks.ask({ text: str(req.body?.text, 4000, 'text') })))
 app.post('/api/tasks/:id/chat-reply', wrap(async req => ({ message: await tasks.sendAskReply(taskId(req), { text: opt(req.body?.text, 4000, 'text') }) })))
-app.post('/api/tasks/:id/builder', wrap(async req => ({ message: await tasks.askToBuilder(taskId(req), { ticket: opt(req.body?.ticket, 30, 'ticket'), mode: ['build', 'investigate'].includes(req.body?.mode) ? req.body.mode : undefined }) })))
+app.post('/api/tasks/:id/builder', wrap(async req => ({ message: await tasks.askToBuilder(taskId(req), { ticket: opt(req.body?.ticket, 30, 'ticket'), pr: Number(req.body?.pr) > 0 ? Math.floor(Number(req.body.pr)) : undefined, mode: ['build', 'investigate'].includes(req.body?.mode) ? req.body.mode : undefined }) })))
 app.post('/api/tasks/:id/local', wrap(async req => ({ message: await tasks.bringToLocal(taskId(req), { stash: req.body?.stash === true }) })))
 app.post('/api/tasks/:id/pr', wrap(async req => ({ message: await tasks.openPr(taskId(req), { title: opt(req.body?.title, 500, 'title'), description: opt(req.body?.description, 20_000, 'description') }) })))
 app.post('/api/tickets/:key/start', wrap(req => /^[A-Z][A-Z0-9]+-\d+$/.test(req.params.key) ? tasks.startTicket(req.params.key, { mode: req.body?.mode === 'investigate' ? 'investigate' : 'build' }) : bad('Not a ticket key')))
@@ -210,6 +238,7 @@ app.post('/api/brain', wrap(req => typeof req.body?.enabled === 'boolean' ? brai
 app.post('/api/brain/start', wrap(() => brain.startDay('manual')))
 app.post('/api/brain/go', wrap(req => brain.go(Array.isArray(req.body?.taskIds) ? req.body.taskIds.map(String) : undefined)))
 app.post('/api/brain/wrapup', wrap(() => brain.wrapUp()))
+app.post('/api/brain/wrapup/update', wrap(() => brain.updateWrapUp()))
 const reasonOf = req => req.body?.reason === undefined ? '' : str(req.body.reason, 500, 'reason').trim()
 app.post('/api/brain/tasks/:id/drop', wrap(req => brain.dropTask(req.params.id, reasonOf(req))))
 app.post('/api/brain/drafts/:id/send', wrap(req => brain.sendDraft(req.params.id, req.body?.text === undefined ? undefined : str(req.body.text, 20_000, 'text'), { unverified: req.body?.unverified === true })))
@@ -249,6 +278,12 @@ app.post('/api/push/subscribe', wrap(req => {
 }))
 app.post('/api/push/test', wrap(() => notify({ title: 'agent-hub', body: 'Notifications are working.' })))
 app.get('/api/audit', wrap(() => tail('audit.jsonl', 300)))
+// the Jira mention watcher (mentions.js): its state, and a check now
+app.get('/api/mentions', wrap(() => tasks.mentionStatus()))
+app.post('/api/mentions/check', wrap(() => tasks.checkMentionsNow()))
+// triage of unassigned bugs (triage.js): its state, and a check now
+app.get('/api/triage', wrap(() => tasks.triageStatus()))
+app.post('/api/triage/check', wrap(() => tasks.checkTriageNow()))
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }))
 app.use((err, req, res, next) => {
@@ -270,6 +305,7 @@ if (fs.existsSync(dist)) {
 
 if (!process.env.ANTHROPIC_API_KEY) console.warn('No ANTHROPIC_API_KEY set — sessions will use the Claude Code login on this machine')
 agent.startScheduler()
+try { files.pruneJira() } catch (e) { console.warn('could not clear old Jira attachments:', e.message) }
 for (const w of watchers.values()) w.start()
 brain.startBrain()
 tasks.startTasks()

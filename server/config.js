@@ -38,7 +38,7 @@ export const config = {
     interactiveHosts: raw.chrome?.interactiveHosts || ['*.preview.fams.dev', 'localhost', '127.0.0.1']
   },
   // Your PPL connector (ppl-mcp) for the attendance day log; location = PPL location id or part of its title.
-  ppl: { path: '', location: '', ...raw.ppl },
+  ppl: { location: '', ...raw.ppl, path: raw.ppl?.path ? home(raw.ppl.path) : '' },
   brain: {
     repo: raw.repos[0]?.name,
     newDayAfterHours: 3,

@@ -84,7 +84,7 @@ export const WATCH = {
 }
 
 // The one-brain helpers: these run as chats too, listed on the Team page instead of the chat list.
-export const ROLES = { brain: 'Brain', 'brain-reader': 'Reader', 'brain-verifier': 'Verifier', 'brain-builder': 'Builder', 'brain-checker': 'Checker', 'brain-qa': 'QA', 'brain-learner': 'Learner', 'brain-reviewer': 'Reviewer' }
+export const ROLES = { brain: 'Brain', 'brain-reader': 'Reader', 'brain-verifier': 'Verifier', 'brain-builder': 'Builder', 'brain-checker': 'Checker', 'brain-qa': 'QA', 'brain-learner': 'Learner', 'brain-reviewer': 'Reviewer', poster: 'Poster' }
 
 // Asks for a short optional reason (it teaches the Brain), then runs fn(reason).
 export function askReason ($q, { title, message, ok, color = 'primary' }, fn) {

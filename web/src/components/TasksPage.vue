@@ -3,7 +3,7 @@
     <div class="ah-page-head row items-start no-wrap q-gutter-x-sm">
       <div class="col">
         <div class="text-h6 text-weight-bold">Tasks</div>
-        <div class="text-body2 text-muted">New review comments on your PRs start on their own{{ s?.autoStart?.aiReady ? ', and so do tickets labelled ai-ready' : '' }}. Other tickets wait for Start. Each task gets its own chat and worktree. Nothing is committed, pushed or posted until you say so in that chat.</div>
+        <div class="text-body2 text-muted">New review comments on your PRs start on their own{{ s?.autoStart?.assigned ? ', and so does every ticket newly assigned to you' : s?.autoStart?.aiReady ? ', and so do tickets labelled ai-ready' : '' }}.{{ s?.autoStart?.assigned ? '' : ' Other tickets wait for Start.' }} Each task gets its own chat and worktree. Nothing is committed, pushed or posted until you say so in that chat.</div>
       </div>
       <q-btn flat dense no-caps size="sm" class="ah-ghost" icon="refresh" label="Check Jira" :loading="busy === 'poll'" @click="poll" />
     </div>

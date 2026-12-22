@@ -35,5 +35,6 @@ const all = lessonsFor(lessons, role, files)
 const shown = all.slice(0, max)
 const forFiles = all.filter(l => l.area).length
 console.log(`# Review lessons for this change\n\n${files.length} changed file${files.length === 1 ? '' : 's'}${diffDir ? ` in ${diffDir}` : ''}. ${all.length} lesson${all.length === 1 ? '' : 's'} apply (${all.length - forFiles} for the whole repo, ${forFiles} for these folders)${all.length > shown.length ? `; the ${shown.length} most useful are shown` : ''}. Report a repeat of any of them as a finding.\n`)
-for (const l of shown) console.log(`- ${l.area ? `\`${l.area}\`: ` : ''}${l.text}${l.why ? ` _(learned from: ${l.why})_` : ''}`)
+for (const l of shown) console.log(`- [${l.id}] ${l.area ? `\`${l.area}\`: ` : ''}${l.text}${l.why ? ` _(learned from: ${l.why})_` : ''}`)
 if (!shown.length) console.log('_None apply._')
+else console.log('\nA repeat of any of these is a finding: name its [id]. In an Agent Hub task, list the ids the review caught in report_result review.lessons.')

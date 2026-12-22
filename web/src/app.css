@@ -4,12 +4,14 @@
   --ah-code: #f6f8fa; --ah-add: #e6ffec; --ah-del: #ffebe9; --ah-hunk: #ddf4ff;
   --ah-shadow: 0 1px 2px rgba(17, 24, 39, 0.05), 0 4px 16px rgba(17, 24, 39, 0.04);
   --ah-radius: 16px;
+  --ah-ramp: #4f46e5; /* the tickets dashboard's one-hue stage ramp */
 }
 body.body--dark {
   --ah-bg: #0f1115; --ah-card: #171a21; --ah-surface: #1d2129; --ah-border: #2a2f3a; --ah-muted: #9aa3b2; --ah-link: #a5b4fc;
   --ah-accent-soft: #23264a; --ah-warn-soft: #33290f; --ah-bad-soft: #3a1c1f; --ah-ok-soft: #15301f;
   --ah-code: #12151b; --ah-add: #12361f; --ah-del: #4a1b1b; --ah-hunk: #1b2f4a;
   --ah-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --ah-ramp: #818cf8;
 }
 body {
   overscroll-behavior: none;

@@ -16,6 +16,7 @@
   <div v-else-if="item.kind === 'user'" class="row justify-end">
     <div class="ah-bubble ah-bubble-me">
       <div style="white-space: pre-wrap"><q-icon v-if="item.images" name="image" class="q-mr-xs" />{{ shownText }}</div>
+      <div v-for="f in item.files || []" :key="f" class="row items-center no-wrap q-mt-xs text-caption" style="opacity: .85"><q-icon name="attach_file" class="q-mr-xs" /><span class="ellipsis">{{ f }}</span></div>
       <q-btn v-if="long" flat dense size="sm" no-caps class="q-mt-xs" :label="expanded ? 'Show less' : 'Show more'" @click="expanded = !expanded" />
       <div v-if="item.ts" class="ah-time text-right">{{ time(item.ts) }}</div>
     </div>
