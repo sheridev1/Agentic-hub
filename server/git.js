@@ -231,6 +231,15 @@ export async function behindRemote (cwd, remote, branch) {
   return Number((await git(cwd, 'rev-list', '--count', `HEAD..${remote}/${branch}`)).trim()) || 0
 }
 // A merge in progress in this checkout (MERGE_HEAD), and the files it still has conflicts in
+// While a merge is open the status lists every file the other side brought in: only those that differ from both sides
+// (conflicts resolved here, and own changes) are this worktree's work.
+export async function ownChanges (cwd) {
+  const files = await changedFiles(cwd)
+  if (!await merging(cwd)) return files
+  const theirs = new Set((await git(cwd, 'diff', '--name-only', 'MERGE_HEAD')).split('\n').map(f => f.trim()).filter(Boolean))
+  const added = new Set((await git(cwd, 'ls-files', '--others', '--exclude-standard')).split('\n').map(f => f.trim()).filter(Boolean))
+  return files.filter(f => theirs.has(f) || added.has(f))
+}
 export const merging = cwd => git(cwd, 'rev-parse', '-q', '--verify', 'MERGE_HEAD').then(() => true, () => false)
 export const unmerged = async cwd => (await git(cwd, 'diff', '--name-only', '--diff-filter=U').catch(() => '')).split('\n').filter(Boolean)
 const CONFLICT_MARK = /^(<{7}|>{7}) /m
