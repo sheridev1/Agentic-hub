@@ -1,9 +1,9 @@
 <template>
   <q-page class="ah-page" style="max-width: 960px">
-    <div class="ah-page-head row items-start no-wrap q-gutter-x-sm">
+    <div class="ah-page-head">
       <div class="col">
-        <div class="text-h6 text-weight-bold">MCP servers</div>
-        <div class="text-body2 text-muted">The tools every running session is connected to, like <code>/mcp</code> in a terminal. Reconnect a server that dropped, or restart one that misbehaves.</div>
+        <h1>Connections</h1>
+        <p>The tools every running session is connected to, like <code>/mcp</code> in a terminal. Reconnect a server that dropped, or restart one that misbehaves.</p>
       </div>
       <q-btn flat dense no-caps size="sm" class="ah-ghost" icon="refresh" label="Check again" :loading="loading" @click="load" />
     </div>

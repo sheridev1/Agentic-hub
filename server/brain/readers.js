@@ -2,6 +2,7 @@
 // verified at the moment it is read (origin "code"). Facts written by agents or by yesterday's notebook
 // go through the verifier instead.
 import { randomUUID } from 'node:crypto'
+import { messageSays } from '../../mcp/gchat.js'
 import * as bitbucket from '../bitbucket.js'
 import * as git from '../git.js'
 import * as jira from '../jira.js'
@@ -185,7 +186,7 @@ const SECRET = [
   /\b[A-Za-z0-9+/_-]{28,}={0,2}\b/g // long tokens
 ]
 const hideSecrets = s => SECRET.reduce((t, re) => t.replace(re, '[hidden]'), String(s || ''))
-const messageText = m => hideSecrets(m.text || m.formattedText).trim() || (m.attachment?.length ? '(sent an attachment)' : m.cardsV2?.length ? '(sent a card)' : '(sent something without text)')
+const messageText = m => hideSecrets(messageSays(m)).trim() || '(sent something without text)'
 
 // Your own Chat user id, without the memberships permission: the one sender who shows up across many of your
 // DMs (everyone else shows up in one). Worked out once, then remembered in data/brain/google.json.

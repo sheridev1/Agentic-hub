@@ -8,6 +8,7 @@ import * as bitbucket from './bitbucket.js'
 import { config } from './config.js'
 import { mcpServersFor } from './dbtools.js'
 import * as deps from './deps.js'
+import { MARK, readMessage } from './who.js'
 import * as files from './files.js'
 import * as git from './git.js'
 import * as jira from './jira.js'
@@ -24,10 +25,11 @@ let chats = load('chats.json', [])
 for (const c of chats) if (c.status === 'running' || c.status === 'waiting') c.status = 'idle'
 const persist = () => save('chats.json', chats)
 
+export const isSource = file => !/\.md$|(^|[\\/])tests?[\\/]|\.(test|spec)\.[jt]s$/i.test(file)
 // A code change counts only inside the chat's own folder (a QA helper script written to Temp is not one), and not
 // for docs or tests.
 const isCode = (file, cwd) => !!file && !!cwd && path.resolve(file).toLowerCase().startsWith(path.resolve(cwd).toLowerCase() + path.sep) &&
-  !/\.md$|[\\/]tests?[\\/]|\.(test|spec)\.[jt]s$/i.test(file)
+  isSource(file)
 // Task chats get their last code change recomputed from the audit log at start-up: before 7 Dec, writes outside the
 // worktree counted too, and the commit gate (tasks.js) refused reports over a change that never touched the code.
 {
@@ -207,7 +209,10 @@ export const summarize = (name, input = {}) =>
 const cleanText = t => files.stripFilesNote(t).replace(/<agent-hub-summary>[\s\S]*?<\/agent-hub-summary>/g, '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').replace(/<\/?command-(name|message|args)>/g, ' ').trim()
 const userItem = (id, t, sub) => {
   const names = files.filesIn(t)
-  return cleanText(t) || names.length ? [{ id, kind: 'user', text: cleanText(t), sub, ...(names.length ? { files: names } : {}) }] : []
+  const m = readMessage(t)
+  if (m.stopped) return [{ id, kind: 'stopped', sub }]
+  const text = cleanText(m.text)
+  return text || names.length ? [{ id, kind: 'user', text, sub, ...(m.auto ? { auto: m.auto } : {}), ...(names.length ? { files: names } : {}) }] : []
 }
 const blockText = c => typeof c === 'string' ? c : (c || []).map(b => b.type === 'text' ? b.text : `[${b.type}]`).join('\n')
 
@@ -323,6 +328,8 @@ function releaseBrowser ({ toolUseId, chatId }) {
   if (mine || browser.queue.length !== before) browserChanged()
 }
 export const browserLock = { acquire: acquireBrowser, release: releaseBrowser } // for tests
+// the repo's own backend and frontend experts: they write code, so they are not code-review's reviewers
+const isExpert = input => /^fams-(backend|frontend)-expert$/.test(input?.subagent_type || '')
 const isQaAgent = (tool, input) => /^(Agent|Task)$/.test(tool) && /^qa$/i.test(input?.subagent_type || '')
 
 // ---------- code-review's reviewers: Sonnet, or Opus for a big or sensitive diff (the user's decision, 2026-12-13) ----------
@@ -375,6 +382,13 @@ async function addLazyServer (chatId, name) {
   return true
 }
 
+const OPUS = config.models.find(m => /^claude-opus-/.test(m.value))?.value
+// The code as code-review or QA starts on it, for task chats: tasks.js measures what changed since, so a small fix
+// afterwards does not need the whole round again. '' when it can't be taken: then the full round is asked for.
+const snapshot = chat => kindOf(chat).noCommits ? git.snapshotTree(chat.cwd).catch(e => { console.warn(`[${chat.id.slice(0, 8)}] no snapshot:`, e.message); return '' }) : ''
+// a small change after them that was checked on its own (tasks.js onReport): their result still stands
+export const markRechecked = (id, what) => update(id, what)
+
 async function guard (chatId, { tool_name: tool, tool_input: input, tool_use_id: toolUseId, agent_id: agentId }) {
   hooks.emit('tool', { chatId, tool, input, toolUseId, sub: !!agentId }) // tasks.js shows the phase a task is in
   const text = typeof input?.command === 'string' ? input.command : JSON.stringify(input ?? {})
@@ -383,7 +397,10 @@ async function guard (chatId, { tool_name: tool, tool_input: input, tool_use_id:
   const file = input?.file_path || input?.notebook_path || ''
   if (tool === 'Skill' && /(^|:)verify$/.test(input?.skill || '')) update(chatId, { verifiedAt: Date.now() })
   // the task flow's gate (tasks.js): code-review and the qa agent must both run after the last code change
-  if (tool === 'Skill' && /(^|:)code-review$/.test(input?.skill || '')) update(chatId, { reviewedAt: Date.now() })
+  const isReview = tool === 'Skill' && /(^|:)code-review$/.test(input?.skill || '')
+  // a whole round again after a small change is refused, with what to do instead (tasks.js repeatWhy)
+  const again = !agentId && (isReview || isQaAgent(tool, input)) ? await kindOf(chat).repeatWhy?.(chat, isReview ? 'review' : 'qa') : ''
+  if (isReview && !again) update(chatId, { reviewedAt: Date.now(), reviewedTree: await snapshot(chat) })
   // ...and the review lessons for the diff must have been read (scripts/lessons.mjs), so a review can't skip them
   if (/^(Bash|PowerShell)$/.test(tool) && /\blessons\.mjs\b/.test(text)) update(chatId, { lessonsAt: Date.now() })
   // a code change counts only inside the chat's own folder: a QA helper script written to Temp is not one
@@ -405,8 +422,8 @@ async function guard (chatId, { tool_name: tool, tool_input: input, tool_use_id:
     : ''
   const deny = posting
     ? { why: chromeWhy || sqlWhy || kindOf(chat).postingWhy || 'Blocked: nothing is posted unless the user asks. Do not push, comment, message, open PRs or change Jira. Finish your work locally and report what should be sent; the Brain drafts it and the user decides.' }
-    : commitWhy
-      ? { why: commitWhy }
+    : again || commitWhy
+      ? { why: again || commitWhy }
       : npmWhy
         ? { why: npmWhy }
         : unverified
@@ -431,7 +448,7 @@ async function guard (chatId, { tool_name: tool, tool_input: input, tool_use_id:
     // its browser tools (kind.lazyMcp: Playwright) join the session now, not at its start (measured: the builder's 7
     // servers made a session take 30.9 s to start); the qa agent started next sees them
     for (const name of kindOf(chat).lazyMcp || []) await addLazyServer(chatId, name).catch(e => console.warn(`[${chatId.slice(0, 8)}] could not add ${name}:`, e.message))
-    update(chatId, { qaAt: Date.now() })
+    update(chatId, { qaAt: Date.now(), qaTree: await snapshot(chat) })
   }
   // subagentModel: every sub-agent of this kind runs on that model (the qa agent and code-review's reviewers inherited
   // Opus at xhigh, the biggest share of a task's tokens); haiku stays haiku
@@ -440,7 +457,7 @@ async function guard (chatId, { tool_name: tool, tool_input: input, tool_use_id:
   const sub = kindOf(chat).subagentModel
   if (/^(Agent|Task)$/.test(tool) && input) {
     // code-review's reviewers in a task: the stronger model for a big or sensitive diff (reviewerModel)
-    const want = sub && kindOf(chat).reviewerModels && !isQaAgent(tool, input) ? await reviewerModel(chat, sub) : sub
+    const want = sub && kindOf(chat).reviewerModels && !isQaAgent(tool, input) && !isExpert(input) ? await reviewerModel(chat, sub) : sub
     const patch = {
       ...(want && input.model !== 'haiku' && input.model !== want ? { model: want } : {}),
       ...(isQaAgent(tool, input) && input.run_in_background !== false ? { run_in_background: false } : {})
@@ -494,7 +511,10 @@ function start (chat) {
   // mcpAllow: the session gets only these of the user's and the repo's MCP servers, and no claude.ai connectors. Every
   // server's tools and instructions are re-read on each step, and each stdio server is a few processes for the session.
   const allowed = extra.mcpAllow && Object.fromEntries(Object.entries(localMcpServers(repo.path, { user: true })).filter(([name]) => extra.mcpAllow.includes(name)))
-  const mcpServers = { ...(allowed || (chat.worktree ? pickMcp(localMcpServers(repo.path)) : {})), ...extra.mcpServers }
+  // The first message waits until every server given here has connected or timed out (MCP_TIMEOUT, 90 s): one database
+  // that cannot be reached made "hi" take 90 s (25 Dec 2026). The user's and the repo's own servers load by themselves
+  // (settingSources, projectConfigRoot) in the background, so they are given here only to a session that loads none.
+  const mcpServers = { ...(allowed || (chat.worktree && extra.strictMcpConfig ? pickMcp(localMcpServers(repo.path)) : {})), ...extra.mcpServers }
   rt.mcpServers = mcpServers // what addLazyServer keeps when it adds one (setMcpServers replaces the whole set)
   rt.q = query({
     prompt: rt.inbox,
@@ -534,7 +554,8 @@ function start (chat) {
       // tools started through npx (Playwright) can take over the default 30 s when several sessions start at once
       // Grep and Glob give up after 20 s by default; when the laptop is short of memory the first search re-reads src
       // from disk and takes longer than that (12 s measured with 0.6 GB free), so agents get 60 s
-      env: { ...process.env, MCP_TIMEOUT: process.env.MCP_TIMEOUT || '90000', CLAUDE_CODE_GLOB_TIMEOUT_SECONDS: process.env.CLAUDE_CODE_GLOB_TIMEOUT_SECONDS || String(config.limits?.searchTimeoutSeconds || 60) },
+      // the short name "opus" (code-review's reviewers) means the same Opus as in config.json's models
+      env: { ...process.env, ...(OPUS ? { ANTHROPIC_DEFAULT_OPUS_MODEL: OPUS } : {}), MCP_TIMEOUT: process.env.MCP_TIMEOUT || '90000', CLAUDE_CODE_GLOB_TIMEOUT_SECONDS: process.env.CLAUDE_CODE_GLOB_TIMEOUT_SECONDS || String(config.limits?.searchTimeoutSeconds || 60) },
       ...(usesChrome(chat) ? { extraArgs: { chrome: null } } : {}), // Claude in Chrome: the user's own browser
       ...(chat.worktree ? { projectConfigRoot: repo.path } : {}),
       ...(Object.keys(mcpServers).length ? { mcpServers } : {}),
@@ -614,7 +635,8 @@ function onResult (id, rt, m) {
 
 // images go to the model as images; uploads (any other file: PDF, sheet, log, document) are saved on this machine and
 // the session gets their paths, to open with the Read tool or a skill
-export function send (id, text, images = [], uploads = []) {
+// typed: the user wrote it. Everything else is Agent Hub's, and is marked so (who.js): the chat shows it apart.
+export function send (id, text, images = [], uploads = [], { typed = false } = {}) {
   const chat = getChat(id)
   if (!chat) throw httpError(404, 'Chat not found')
   if (chat.worktreeRemoved) throw httpError(409, 'This task\'s worktree was removed after its PR closed, so the chat is read-only now')
@@ -630,12 +652,12 @@ export function send (id, text, images = [], uploads = []) {
   const intro = chat.pendingIntro // a new session's summary of the old one (introForNextTurn)
   if (intro) update(id, { pendingIntro: '' })
   // what the session reads; the chat shows only text
-  const said = [intro && `<agent-hub-summary>\n[Agent Hub, not the user]\n${intro}\n</agent-hub-summary>`, toldNoBudget && NO_BUDGET_MESSAGE, note && `[Agent Hub, not the user] Since your last turn: ${note}`, text, files.filesNote(saved)].filter(Boolean).join('\n\n')
+  const said = [intro && `<agent-hub-summary>\n[Agent Hub, not the user]\n${intro}\n</agent-hub-summary>`, toldNoBudget && NO_BUDGET_MESSAGE, note && `[Agent Hub, not the user] Since your last turn: ${note}`, typed ? text : `${MARK}\n${text}`, files.filesNote(saved)].filter(Boolean).join('\n\n')
   const content = images.length
     ? [...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), { type: 'text', text: said }]
     : said
   rt.inbox.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null })
-  emit('items', { chatId: id, items: [{ id: randomUUID(), ts: Date.now(), kind: 'user', text, images: images.length, ...(saved.length ? { files: saved.map(f => f.name) } : {}) }] })
+  emit('items', { chatId: id, items: [{ id: randomUUID(), ts: Date.now(), kind: 'user', text, ...(typed ? {} : { auto: readMessage(`${MARK}\n${text}`).auto }), images: images.length, ...(saved.length ? { files: saved.map(f => f.name) } : {}) }] })
   update(id, { status: 'running', title: chat.title || text.slice(0, 60) })
   clearTimeout(rt.turnTimer)
   // a kind may allow longer turns (a builder installs packages, builds, lints and tests in one turn)
@@ -889,6 +911,21 @@ export async function deleteChat (id, force) {
   emit('chat_deleted', { id })
 }
 
+// everything said in a chat, over all its sessions, without the sub-agents: for a new session's summary and for looking
+// something up in it. missing: sessions whose file is not on this computer.
+export async function conversation (id) {
+  const chat = getChat(id)
+  if (!chat) return { items: [], missing: 0 }
+  const items = []
+  let missing = 0
+  for (const s of new Set([...(chat.sessions || []), ...(chat.started ? [sessionOf(chat)] : [])])) {
+    const got = (await getSessionMessages(s, { dir: chat.cwd }).catch(() => [])).flatMap(toItems)
+    if (!got.length) missing++
+    items.push(...got.filter(i => !i.sub && ['user', 'text'].includes(i.kind)))
+  }
+  return { items, missing }
+}
+
 export async function history (id) {
   const chat = getChat(id)
   if (!chat) throw httpError(404, 'Chat not found')
@@ -921,7 +958,7 @@ export async function runQuickAction (label) {
     permissionMode: qa.permissionMode || d.permissionMode,
     worktree: qa.worktree ?? d.worktree
   })
-  send(chat.id, qa.prompt)
+  send(chat.id, qa.prompt, [], [], { typed: true }) // the user tapped it
   return chat
 }
 

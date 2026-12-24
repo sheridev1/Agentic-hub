@@ -28,7 +28,7 @@
       <div class="col" style="min-width: 0">
         <div class="row items-center q-gutter-x-sm no-wrap">
           <div class="text-subtitle1 text-weight-bold ellipsis">{{ meta.label }}</div>
-          <span class="ah-pill" :class="pill.cls"><span class="ah-dot" :class="{ 'is-pulsing': w.enabled && !w.lastError }" />{{ pill.label }}</span>
+          <span v-if="w.enabled" class="ah-pill" :class="pill.cls"><span class="ah-dot" :class="{ 'is-pulsing': w.enabled && !w.lastError }" />{{ pill.label }}</span>
         </div>
         <div class="text-caption text-muted">{{ line }}</div>
       </div>
@@ -63,9 +63,9 @@
       </div>
     </template>
 
-    <div v-if="w.enabled || w.chatId" class="row items-center justify-end q-gutter-x-sm q-mt-md">
+    <div v-if="w.enabled" class="row items-center justify-end q-gutter-x-sm q-mt-md">
       <q-btn v-if="w.enabled" flat dense no-caps icon="refresh" label="Check now" :loading="w.checking" @click="checkNow" />
-      <q-btn v-if="w.chatId" unelevated rounded no-caps color="primary" icon-right="arrow_forward" label="Open chat" @click="go(`#/chat/${w.chatId}`)" />
+      <q-btn v-if="w.chatId" flat dense no-caps color="primary" label="View updates" @click="go(`#/chat/${w.chatId}`)" />
     </div>
   </div>
 </template>
@@ -86,7 +86,7 @@ const meta = computed(() => WATCH[props.wkey] || { label: props.wkey, icon: 'vis
 const shown = computed(() => all.value ? w.value.prs : w.value.prs.slice(0, LIMIT))
 const pill = computed(() => !w.value.enabled ? { label: 'Off', cls: '' }
   : w.value.lastError ? { label: 'Error', cls: 'is-error' }
-    : { label: 'Live', cls: 'is-live' })
+    : { label: 'On', cls: 'is-live' })
 
 const STATES = {
   SUCCESSFUL: { label: 'Passed', cls: 'is-live' },

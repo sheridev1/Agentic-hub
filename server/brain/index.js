@@ -302,10 +302,10 @@ async function checkTicket (key) {
     }
   }
   if (Date.now() - fetchedAt > 10 * 60e3) { await git.fetchRemote(repo).catch(() => {}); fetchedAt = Date.now() }
-  const w = await git.ticketWork(repo, key).catch(() => ({ branches: [], merged: [] }))
-  if (w.branches.length || w.merged.length) {
+  const w = await git.ticketWork(repo, key).catch(() => ({ branches: [], elsewhere: [], merged: [] }))
+  if (w.branches.length || w.elsewhere.length || w.merged.length) {
     const where = [
-      ...w.branches.map(b => `branch ${b.branch} (${b.count} commit${b.count === 1 ? '' : 's'}, latest: ${b.commits[0]})`),
+      ...[...w.branches, ...w.elsewhere].map(b => `branch ${b.branch} (${b.count} commit${b.count === 1 ? '' : 's'}, latest: ${b.commits[0]})`),
       ...(w.merged.length ? [`on ${repo.baseBranch}: ${w.merged[0]}`] : [])
     ].join('; ')
     throw new Error(`${key} already has work: ${where}. Do not start it again from scratch. If it is the user's work in progress, say so under needsYou; if a fix there needs a builder, propose a review-fix on that branch. If the user asked for a fresh start, call again with userAsked set to their words.`)
@@ -1273,7 +1273,8 @@ export async function scoutGoogle () {
   const since = Math.max(st.googleSince || started - CHAT_FIRST_LOOKBACK, started - CHAT_MAX_LOOKBACK)
   try {
     const { facts, missing } = await readers.googleReader(since)
-    const chats = facts.filter(f => /^chat-/.test(f.kind))
+    // oldest first: a person's messages close together join into one question, in the order they wrote them
+    const chats = facts.filter(f => /^chat-/.test(f.kind)).sort((a, b) => Date.parse(a.meta?.at) - Date.parse(b.meta?.at))
     let handed = 0
     for (const f of chats) {
       const m = f.meta || {}

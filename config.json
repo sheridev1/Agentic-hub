@@ -6,7 +6,7 @@
     { "name": "web-app", "path": "~/Projects/web-app", "remote": "origin", "baseBranch": "develop" }
   ],
   "models": [
-    { "value": "claude-opus-5-5", "label": "Opus 5.5" },
+    { "value": "claude-opus-5-6", "label": "Opus 5.6" },
     { "value": "claude-sonnet-5-5", "label": "Sonnet 5.5" },
     { "value": "claude-haiku-5-5", "label": "Haiku 5.5" },
     { "value": "claude-fable-5-2", "label": "Fable 5.2" }
@@ -57,7 +57,7 @@
     "enabled": true,
     "slots": 2,
     "minFreeGb": 3,
-    "model": "claude-opus-5-5",
+    "model": "claude-opus-5-6",
     "prComments": true,
     "aiReady": true,
     "assigned": true,
@@ -70,7 +70,7 @@
   "jira": { "site": "https://fams.atlassian.net", "cloudId": "ad2b95bc-f674-4bf7-b72f-e284c7f50923", "accountId": "712020:3da0f8d2-0775-4fb0-915b-b9c60f4da372", "name": "Muhammad Sheheryar" },
   "brain": {
     "repo": "web-app",
-    "models": { "brain": "claude-opus-5-5", "builder": "claude-opus-5-5", "verifier": "claude-sonnet-5-5", "checker": "claude-sonnet-5-5", "reader": "claude-haiku-5-5", "qa": "claude-opus-5-5", "learner": "claude-opus-5-5" },
+    "models": { "brain": "claude-opus-5-6", "builder": "claude-opus-5-6", "verifier": "claude-sonnet-5-5", "checker": "claude-sonnet-5-5", "reader": "claude-haiku-5-5", "qa": "claude-opus-5-6", "learner": "claude-opus-5-6" },
     "learn": true,
     "previewChecks": { "enabled": false, "maxPerDay": 4 },
     "wrapUpAt": "18:30",

@@ -2,11 +2,11 @@
   <q-page class="flex flex-center q-pa-md">
     <q-form class="ah-card column q-gutter-y-md q-pa-lg" style="width: 100%; max-width: 360px" @submit="login">
       <div class="column items-center q-mb-sm">
-        <img src="/icon.svg" alt="" width="56" height="56" style="border-radius: 16px" class="q-mb-md">
+        <img src="/icon.svg" alt="" width="48" height="48" class="q-mb-md">
         <div class="text-h6 text-weight-bold">Agent Hub</div>
-        <div class="text-caption text-muted">Your Claude Code agents, on your phone</div>
+        <div class="text-caption text-muted">Sign in to continue</div>
       </div>
-      <q-input v-model="password" type="password" label="Password" outlined rounded autofocus autocomplete="current-password" :error="!!error" :error-message="error">
+      <q-input v-model="password" type="password" label="Password" outlined autofocus autocomplete="current-password" :error="!!error" :error-message="error">
         <template #prepend><q-icon name="lock_outline" /></template>
       </q-input>
       <q-btn type="submit" color="primary" unelevated rounded no-caps size="md" label="Sign in" :loading="busy" />

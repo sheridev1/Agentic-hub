@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { config } from './config.js'
@@ -118,7 +119,12 @@ export async function commitAndPush (repo, { path: dir, branch, remoteBranch = b
   const exists = remoteBranch === branch || await remoteHas(cwd, repo.remote, remoteBranch).catch(e => {
     throw Object.assign(new Error(`Committed ${sha}, but could not reach ${repo.remote} to check ${remoteBranch}, so nothing was pushed: ${e.message}`), { committed: sha })
   })
-  const merged = exists ? await mergeRemote(cwd, repo.remote, remoteBranch).catch(e => { throw Object.assign(new Error(`Committed ${sha} on ${branch}, but ${e.message}`), { committed: sha }) }) : 0
+  const merged = exists ? await mergeRemote(cwd, repo.remote, remoteBranch).catch(async e => {
+    const theirs = remoteBranch !== branch && /conflict with yours/.test(e.message) ? await pushedElsewhere(cwd, repo.remote, remoteBranch).catch(() => []) : []
+    throw Object.assign(new Error(theirs.length
+      ? `Nothing was published. Work for this ticket was already pushed to ${remoteBranch}: ${theirs.join('; ')}. It changes the same lines, so it may be the same fix. Your version is saved here as ${sha}. If the pushed work is enough, press Complete. If not, type in this chat: compare my change with the pushed one and combine them.`
+      : `Committed ${sha} on ${branch}, but ${e.message}`), { committed: sha })
+  }) : 0
   try {
     await exec('git', ['push', repo.remote, `HEAD:refs/heads/${remoteBranch}`], { cwd, env, windowsHide: true, timeout: 180e3 })
   } catch (e) {
@@ -144,12 +150,44 @@ export async function committedSince (cwd, files, since) {
 
 // Before a task builder starts again on a PR branch: bring in what was pushed there since (the user, a reviewer's
 // suggestion, a merge of develop). Only a fast-forward, and only when nothing is uncommitted, so it can never conflict.
+// Commits on a remote branch that this worktree does not have, newest first: ['8684e1978 "fix: …" by Ann, 23 Dec']. For a
+// task whose own branch is new, that is work on the same ticket pushed from somewhere else meanwhile.
+export async function pushedElsewhere (cwd, remote, branch) {
+  if (!await remoteHas(cwd, remote, branch)) return []
+  if (!await behindRemote(cwd, remote, branch)) return []
+  const out = await git(cwd, 'log', '-5', '--no-merges', '--date=format:%d %b', '--format=%h "%s" by %an, %ad', `HEAD..${remote}/${branch}`)
+  return out.trim().split('\n').filter(Boolean)
+}
+
 export async function catchUp (cwd, remote, branch) {
   const behind = await behindRemote(cwd, remote, branch)
   if (!behind) return { behind: 0, merged: false }
   if (await isDirty(cwd)) return { behind, merged: false, dirty: true }
   const ok = await git(cwd, 'merge', '--ff-only', `${remote}/${branch}`).then(() => true, () => false)
   return { behind, merged: ok }
+}
+
+// The worktree as it is now, uncommitted and new files included, as a git tree id. Built in a throwaway index, so the
+// real index, the branch and the files are not touched.
+export async function snapshotTree (cwd) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-hub-index-'))
+  try {
+    const real = path.resolve(cwd, (await git(cwd, 'rev-parse', '--git-path', 'index')).trim())
+    const index = path.join(dir, 'index')
+    if (fs.existsSync(real)) fs.copyFileSync(real, index)
+    const opts = { cwd, env: { ...env, GIT_INDEX_FILE: index }, maxBuffer: 50e6, windowsHide: true, timeout: 60e3 }
+    // no pathspec: naming node_modules, even to leave it out, makes git refuse when it is ignored (it is, in every worktree)
+    await exec('git', ['add', '-A'], opts)
+    return (await exec('git', ['write-tree'], opts)).stdout.trim()
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
+// What changed between two snapshots: [{ file, lines }], lines added plus removed (a binary file counts as very big)
+export async function treeDelta (cwd, from, to) {
+  const out = await git(cwd, '-c', 'core.quotepath=off', 'diff', '--no-renames', '--numstat', from, to)
+  return out.split('\n').filter(Boolean).map(l => {
+    const [a, r, ...f] = l.split('\t')
+    return { file: f.join('\t'), lines: a === '-' ? 1e6 : Number(a) + Number(r) }
+  })
 }
 
 // Lines added and removed in the uncommitted changes to these files (new files count in full)
@@ -251,7 +289,8 @@ export async function removeWorktree (repo, dir, force) {
 }
 
 // Work that already exists for a ticket: remote branches named after it with commits the base branch doesn't
-// have, and commits on the base branch that mention it. Used before a builder is proposed for new ticket work.
+// have, commits for it on branches with another name (elsewhere: a ticket built in another ticket's PR), and commits on
+// the base branch that mention it. Used before a builder is proposed for new ticket work, or starts on it.
 export async function ticketWork (repo, key) {
   const k = key.toLowerCase()
   const base = `${repo.remote}/${repo.baseBranch}`
@@ -264,7 +303,18 @@ export async function ticketWork (repo, key) {
     if (commits.length) branches.push({ branch: ref.replace(`${repo.remote}/`, ''), count: commits.length, commits: commits.slice(0, 3) })
   }
   const merged = lines(await git(repo.path, 'log', '-i', '-E', `--grep=${key}([^0-9]|$)`, '--format=%h %an: %s', '-n', '3', base).catch(() => ''))
-  return { branches, merged }
+  const own = new Set(refs)
+  const names = new RegExp(`(^|[^a-z0-9])${key}([^0-9]|$)`, 'i')
+  const found = lines(await git(repo.path, 'log', `--remotes=${repo.remote}`, '--not', base, '--no-merges', '-i', '-E', `--grep=${key}([^0-9]|$)`, '--format=%H %h %an: %s', '-n', '30').catch(() => ''))
+    .map(l => ({ sha: l.slice(0, l.indexOf(' ')), line: l.slice(l.indexOf(' ') + 1) })).filter(c => names.test(c.line))
+  const at = new Map()
+  for (const c of found) {
+    const on = lines(await git(repo.path, 'for-each-ref', '--contains', c.sha, '--format=%(refname:short)', `refs/remotes/${repo.remote}`).catch(() => ''))
+    if (on.some(r => own.has(r))) continue // on the ticket's own branch, and on any branch stacked on it
+    for (const r of on.slice(0, 5)) at.set(r, [...(at.get(r) || []), c.line])
+  }
+  const elsewhere = [...at].sort((a, b) => b[1].length - a[1].length).slice(0, 3).map(([r, commits]) => ({ branch: r.replace(`${repo.remote}/`, ''), count: commits.length, commits: commits.slice(0, 3) }))
+  return { branches, elsewhere, merged }
 }
 export const fetchRemote = repo => git(repo.path, 'fetch', repo.remote, '--prune')
 

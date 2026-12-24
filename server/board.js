@@ -44,7 +44,7 @@ function waitingOnYou (task, prs) {
   if (task && !task.working) {
     if (task.status === 'offered') out.push('New for you: start it, investigate first, or not now')
     if (task.status === 'ready') out.push(task.gate?.ok ? 'Ready to check and ship' : 'The builder finished: check its report')
-    if (task.status === 'question') out.push('The builder has a question')
+    if (task.status === 'question') out.push(task.held ? 'You stopped the builder: start it again or close it' : 'The builder has a question')
     if (task.status === 'blocked') out.push('The builder is blocked')
     if (task.status === 'failed') out.push('The builder failed')
   }
@@ -112,7 +112,7 @@ export function build ({ tickets = [], done = [], tasks = [], ticketsAt = 0, tic
       stage,
       needs,
       task: task && {
-        id: task.id, chatId: task.chatId || '', status: task.status, working: !!task.working, phase: task.phaseLabel || '',
+        id: task.id, chatId: task.chatId || '', status: task.status, held: !!task.held, stopping: !!task.stopAsk, working: !!task.working, phase: task.phaseLabel || '',
         mode: task.mode || '', costUsd: task.costUsd || 0, live: LIVE_TASK.includes(task.status)
       },
       prs: prList

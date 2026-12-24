@@ -6,7 +6,8 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { server, setup } from './helpers.mjs'
 
-const lesson = (id, area, hits = 1) => ({ id, text: `lesson ${id}`, for: ['builder', 'checker'], area, hits, caught: 0, at: Date.now(), origin: 'review' })
+const at = Date.now() // one time for all: a tie on hits is then kept in this order
+const lesson = (id, area, hits = 1) => ({ id, text: `lesson ${id}`, for: ['builder', 'checker'], area, hits, caught: 0, at, origin: 'review' })
 const LESSONS = [lesson('all', ''), lesson('mod', 'src/modules/**', 3), lesson('fe', 'src/{frontend,modules/*/frontend}/**', 2), lesson('maps', 'src/frontend/**/maps/**'), lesson('e2e', 'tests/e2e/**'), lesson('dir', 'src/utils')]
 const { data } = setup({
   chats: [{ id: 'c1', title: 't', repo: 'web-app', cwd: '.', worktree: true, kind: 'task', status: 'idle', started: true, createdAt: Date.now(), updatedAt: Date.now(), costUsd: 4.5 },

@@ -147,7 +147,7 @@ app.post('/api/chats', wrap(async req => {
     permissionMode: check.mode(b.permissionMode),
     worktree: b.worktree === true
   })
-  if (b.text) agent.send(chat.id, check.text(b.text), check.images(b.images), check.files(b.files))
+  if (b.text) agent.send(chat.id, check.text(b.text), check.images(b.images), check.files(b.files), { typed: true })
   return chat
 }))
 
@@ -178,7 +178,7 @@ app.post('/api/chats/:id/messages', wrap(async req => {
   // a task chat with a long conversation that went quiet goes on in a new session from Agent Hub's summary
   await tasks.freshIfStale(req.params.id).catch(e => console.warn(`fresh session for ${req.params.id}:`, e.message))
   tasks.youWrote(req.params.id, text) // the score covers the builder's work up to here; an answer chat rewrites its reply (tasks.js)
-  return agent.send(req.params.id, text, images, uploads)
+  return agent.send(req.params.id, text, images, uploads, { typed: true })
 }))
 app.post('/api/chats/:id/stop', wrap(req => agent.stop(req.params.id)))
 app.get('/api/chats/:id/mcp', wrap(req => agent.mcpStatus(req.params.id)))
@@ -210,6 +210,10 @@ app.get('/api/board', wrap(() => board.build(tasks.boardData())))
 app.get('/api/tasks/report', wrap(req => tasks.report(req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : undefined)))
 app.post('/api/tasks/poll', wrap(() => tasks.pollNow()))
 app.post('/api/tasks/:id/start', wrap(req => tasks.start(taskId(req), { mode: req.body?.mode === 'investigate' ? 'investigate' : 'build' })))
+app.post('/api/tasks/clear-replies', wrap(req => Array.isArray(req.body?.ids) && req.body.ids.length <= 500 && req.body.ids.every(x => typeof x === 'string') ? tasks.clearReplies(req.body.ids) : bad('ids must be a list of task ids')))
+app.post('/api/tasks/stop-all', wrap(() => tasks.stopAll()))
+app.post('/api/tasks/resume-all', wrap(() => tasks.resumeAll()))
+app.post('/api/tasks/:id/stop', wrap(req => tasks.stopTask(taskId(req))))
 app.post('/api/tasks/:id/close', wrap(req => tasks.dismiss(taskId(req))))
 app.post('/api/tasks/:id/complete', wrap(req => ({ message: tasks.complete(taskId(req)) })))
 app.get('/api/tasks/:id/jira', wrap(req => tasks.jiraStatus(taskId(req))))

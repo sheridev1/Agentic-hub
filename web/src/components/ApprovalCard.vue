@@ -4,7 +4,7 @@
       <div class="row items-center no-wrap q-gutter-x-sm">
         <q-icon :name="isQuestion ? 'help' : isPlan ? 'checklist' : 'lock'" color="orange" />
         <div class="col">
-          <div class="text-weight-medium">{{ isQuestion ? 'Claude has a question' : isPlan ? 'Approve the plan?' : `Allow ${prettyTool(approval.toolName)}?` }}</div>
+          <div class="text-weight-medium">{{ isQuestion ? 'The assistant has a question' : isPlan ? 'Approve the plan?' : `Allow ${prettyTool(approval.toolName)}?` }}</div>
           <div v-if="showChat" class="text-caption text-primary cursor-pointer" @click="go(`#/chat/${approval.chatId}`)">{{ chatById(approval.chatId)?.title || 'Open chat' }}</div>
         </div>
       </div>
@@ -27,7 +27,7 @@
         <pre class="ah-pre">{{ preview }}</pre>
         <div v-if="approval.blockedPath" class="text-caption text-orange q-mt-xs">Outside the project: {{ approval.blockedPath }}</div>
       </template>
-      <q-input v-if="denying" v-model="message" dense outlined autofocus class="q-mt-sm" placeholder="Tell Claude why, or what to do instead (optional)" />
+      <q-input v-if="denying" v-model="message" dense outlined autofocus class="q-mt-sm" placeholder="Say why, or what to do instead (optional)" />
     </q-card-section>
 
     <q-card-actions align="right" class="q-pt-none">
@@ -93,5 +93,5 @@ async function decide (decision) {
 </script>
 
 <style scoped>
-.ah-approval { border-radius: var(--ah-radius); border-color: var(--ah-border); border-left: 4px solid var(--q-warning); background: var(--ah-card); box-shadow: var(--ah-shadow); }
+.ah-approval { border-radius: var(--ah-radius); border-color: var(--ah-border); background: var(--ah-card); box-shadow: var(--ah-shadow); }
 </style>

@@ -2,25 +2,25 @@
   <div v-if="b" class="ah-card ah-today">
     <!-- header -->
     <div class="ah-today-head row items-center no-wrap q-gutter-x-md">
-      <div class="ah-icon-chip"><q-icon name="psychology" size="24px" :style="b.enabled ? '' : 'opacity: 0.55'" /></div>
+      <div class="ah-icon-chip"><q-icon name="event_note" size="24px" :style="b.enabled ? '' : 'opacity: 0.55'" /></div>
       <div class="col" style="min-width: 0">
         <div class="row items-center q-gutter-x-sm no-wrap">
-          <div class="text-subtitle1 text-weight-bold ellipsis">{{ d ? dayLabel : 'One Brain' }}</div>
-          <span class="ah-pill" :class="pill.cls"><span class="ah-dot" :class="{ 'is-pulsing': busy }" />{{ pill.label }}</span>
+          <div class="text-subtitle1 text-weight-bold ellipsis">{{ d ? dayLabel : 'Daily planner' }}</div>
+          <span v-if="b.enabled" class="ah-pill" :class="pill.cls"><span class="ah-dot" :class="{ 'is-pulsing': busy }" />{{ pill.label }}</span>
         </div>
         <div class="text-caption text-muted ellipsis">{{ line }}</div>
       </div>
       <q-btn v-if="b.enabled && d && !busy" flat round dense size="sm" icon="refresh" class="ah-ghost" aria-label="Gather and plan again" :loading="saving" @click="startAgain"><q-tooltip>Gather and plan again</q-tooltip></q-btn>
-      <q-toggle :model-value="b.enabled" :disable="saving" color="primary" aria-label="Turn the Brain on or off" @update:model-value="toggle" />
+      <q-toggle :model-value="b.enabled" :disable="saving" color="primary" aria-label="Turn the daily planner on or off" @update:model-value="toggle" />
     </div>
 
     <div v-if="!b.enabled" class="ah-today-body text-body2 text-muted">
-      One brain plans your day from verified facts. Builders start only when you tap Go, and nothing is posted unless you tap Send.
+      Turn this on to get a plan each morning from your tickets, reviews, messages and meetings. You approve it before any work starts.
     </div>
 
     <div v-else-if="!d" class="ah-today-body row items-center q-gutter-md">
-      <div class="col text-body2 text-muted">Your day starts when you open the laptop. You can also start it now.</div>
-      <q-btn unelevated rounded no-caps color="primary" icon="wb_sunny" label="Start my day" :loading="saving" @click="startAgain" />
+      <div class="col text-body2 text-muted">Your plan is prepared when you open your laptop. You can also prepare it now.</div>
+      <q-btn unelevated rounded no-caps color="primary" label="Plan my day" :loading="saving" @click="startAgain" />
     </div>
 
     <template v-else>
@@ -55,7 +55,7 @@
 
           <div v-if="b.working" class="ah-alert is-info row no-wrap items-center q-gutter-x-sm">
             <q-spinner size="16px" />
-            <div class="col ellipsis">{{ b.working.phase === 'checking' ? 'Checker reviewing' : 'Builder working on' }}: {{ b.working.title }}</div>
+            <div class="col ellipsis">{{ b.working.phase === 'checking' ? 'Checking' : 'Working on' }}: {{ b.working.title }}</div>
             <q-btn flat dense no-caps label="Watch" @click="openTask(b.working.taskId)" />
             <q-btn flat dense no-caps color="negative" label="Stop" :loading="saving" @click="stopWorking" />
           </div>
@@ -135,7 +135,7 @@
             <q-tooltip max-width="280px">Write it again from Jira and the task chats as they are now, for what you finished or changed since. The PPL end of day is redrafted only if it wasn't posted.</q-tooltip>
           </q-btn>
         </div>
-        <div v-if="updating" class="text-caption text-muted row items-center q-gutter-x-xs"><q-spinner size="12px" /><span>The Brain is reading Jira and the task chats again…</span></div>
+        <div v-if="updating" class="text-caption text-muted row items-center q-gutter-x-xs"><q-spinner size="12px" /><span>Reading the latest from your tickets…</span></div>
         <div class="ah-grid">
           <div v-for="g in wrapGroups" :key="g.label" class="column q-gutter-y-xs">
             <div class="text-caption text-weight-medium">{{ g.label }} · {{ g.items.length }}</div>
@@ -147,9 +147,9 @@
       <!-- footer -->
       <div class="ah-today-foot row items-center q-gutter-sm">
         <q-btn v-if="proposed.length" unelevated rounded no-caps color="primary" icon="play_arrow" :label="`Approve plan · ${proposed.length} item${proposed.length === 1 ? '' : 's'}`" :loading="saving === true" @click="goAll" />
-        <q-btn v-if="needs" outline rounded no-caps color="primary" icon="inbox" :label="`Needs you · ${needs}`" @click="go('#/needs')" />
+        <q-btn v-if="needs" outline rounded no-caps color="primary" icon="inbox" :label="`Inbox · ${needs}`" @click="go('#/needs')" />
         <q-space />
-        <q-btn v-if="d.brainChatId" flat dense no-caps class="ah-ghost" icon="forum" label="Brain chat" @click="go(`#/chat/${d.brainChatId}`)" />
+        <q-btn v-if="d.brainChatId" flat dense no-caps class="ah-ghost" icon="forum" label="Discuss the plan" @click="go(`#/chat/${d.brainChatId}`)" />
         <q-btn flat dense no-caps class="ah-ghost" icon="groups" label="Team" @click="go('#/team')" />
         <q-btn v-if="d.plan && !busy && d.stage !== 'wrapped'" flat dense no-caps class="ah-ghost" icon="refresh" label="Update plan" :loading="saving === true" @click="startAgain">
           <q-tooltip max-width="280px">Gather again from Jira, Bitbucket, git and the task chats, and plan again. Approved and finished work stays; unsent drafts are redrafted.</q-tooltip>
@@ -199,11 +199,11 @@ const stepState = k => {
 
 const pill = computed(() => !b.value.enabled ? { label: 'Off', cls: '' } : d.value ? STAGES[d.value.stage] || { label: d.value.stage, cls: '' } : { label: 'On', cls: 'is-live' })
 const line = computed(() => {
-  if (!b.value.enabled) return 'Plans your day; you decide what runs and what is sent'
+  if (!b.value.enabled) return 'A plan for each day, for you to approve'
   if (!d.value) return 'Waiting for you to start the day'
   const c = d.value.counts
   const how = { laptop: 'when you opened the laptop', app: 'when you opened Agent Hub', manual: 'by you', start: 'when Agent Hub started', wake: 'when the laptop woke' }[d.value.trigger] || ''
-  return [`Started ${ago(d.value.startedAt)} ${how}`.trim(), c.facts && `${c.verified} of ${c.facts} facts verified`].filter(Boolean).join(' · ')
+  return [`Started ${ago(d.value.startedAt)} ${how}`.trim(), c.facts && `${c.verified} of ${c.facts} facts checked`].filter(Boolean).join(' · ')
 })
 const duration = m => m >= 60 ? `${Math.round(m / 30) / 2} h` : `${m} min`
 
@@ -252,7 +252,7 @@ const openTask = id => {
 .ah-today-section { padding: 14px 16px; border-top: 1px solid var(--ah-border); }
 .ah-today-foot { padding: 10px 12px 10px 16px; border-top: 1px solid var(--ah-border); background: var(--ah-surface); }
 .ah-summary { font-size: 15px; line-height: 1.5; }
-.ah-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ah-muted); }
+.ah-label { font-size: 13px; font-weight: 600; color: var(--ah-muted); }
 .ah-steps { gap: 6px; }
 .ah-step { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; border-radius: 10px; background: var(--ah-surface); color: var(--ah-muted); font-size: 12.5px; font-weight: 500; }
 .ah-step.is-now { background: var(--ah-accent-soft); color: var(--ah-link); }
@@ -262,7 +262,7 @@ const openTask = id => {
 .ah-board-cell.is-now { background: var(--ah-accent-soft); }
 .ah-board-item { line-height: 1.35; }
 .ah-top { padding: 8px 0; }
-.ah-top + .ah-top { border-top: 1px dashed var(--ah-border); }
+.ah-top + .ah-top { border-top: 1px solid var(--ah-border); }
 .ah-num { flex: none; width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--ah-link); background: var(--ah-accent-soft); font-variant-numeric: tabular-nums; }
 .ah-chip { flex: none; font-size: 12px; color: var(--ah-muted); background: var(--ah-surface); border-radius: 999px; padding: 2px 9px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ah-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 24px; }

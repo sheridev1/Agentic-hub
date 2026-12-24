@@ -1,11 +1,11 @@
 <template>
   <q-page class="ah-page">
-    <div class="ah-page-head">
-      <div class="text-h6 text-weight-bold">Team</div>
-      <div class="text-body2 text-muted">Readers fetch, the verifier checks, the Brain decides, builders build, the learner learns from what got past us.</div>
+    <div class="ah-page-head"><div>
+      <h1>Automation</h1>
+      <p>What runs in the background for you, whether it is healthy, and what it costs.</p></div>
     </div>
 
-    <div v-if="!b?.enabled" class="ah-card q-pa-md text-body2">The Brain is off. Turn it on from the Today card on Home.</div>
+    <div v-if="!b?.enabled" class="ah-card q-pa-md text-body2">The daily planner is off. Turn it on from Today's plan on Home.</div>
 
     <template v-else>
       <div class="ah-team-grid">

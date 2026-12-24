@@ -21,11 +21,12 @@ setup({
   chats: [
     chat('c-old', { contextTokens: 280_000, lastTurnAt: hours(3) }),
     chat('c-recent', { contextTokens: 280_000, lastTurnAt: now - 10 * 60e3 }),
+    chat('c-noted', { contextTokens: 280_000, lastTurnAt: now - 10 * 60e3 }),
     chat('c-small', { contextTokens: 90_000, lastTurnAt: hours(3) }),
     chat('c-ask', { kind: 'ask', contextTokens: 280_000, lastTurnAt: hours(3) }),
     chat('c-file', { cwd: 'C:\\tmp\\agent-hub-fresh-wt' })
   ],
-  tasks: { tasks: [task('k-old', 'c-old'), task('k-recent', 'c-recent'), task('k-small', 'c-small'), { ...task('k-ask', 'c-ask'), kind: 'ask', ask: { text: 'q', from: 'You' } }, task('k-file', 'c-file')], tickets: [] }
+  tasks: { tasks: [task('k-old', 'c-old'), task('k-recent', 'c-recent'), task('k-small', 'c-small'), task('k-noted', 'c-noted', { handover: { decisions: [{ text: 'Match by vehicle, because two trips can share a station', at: 1 }] } }), { ...task('k-ask', 'c-ask'), kind: 'ask', ask: { text: 'q', from: 'You' } }, task('k-file', 'c-file')], tickets: [] }
 })
 const tasks = await server('tasks.js')
 const agent = await server('agent.js')
@@ -50,6 +51,47 @@ test('inside the hour, below the size, or not a builder: the same session carrie
   assert.equal(await tasks.freshIfStale('c-small'), false)
   assert.equal(await tasks.freshIfStale('c-ask'), false)
   assert.equal(agent.getChat('c-recent').sessionId, undefined)
+})
+
+test('a new round of comments does not wait for the hour, but only on a long chat with handover notes', async () => {
+  assert.equal(await tasks.freshIfStale('c-recent', { newRound: true }), false, 'no notes yet')
+  assert.equal(await tasks.freshIfStale('c-noted'), false, 'you writing in the chat inside the hour keeps the session')
+  assert.equal(await tasks.freshIfStale('c-noted', { newRound: true }), true)
+  assert.match(agent.getChat('c-noted').pendingIntro, /a new round of review comments starts/)
+  assert.match(agent.getChat('c-noted').pendingIntro, /Decisions, and why:\n- Match by vehicle, because two trips can share a station/)
+})
+
+test('notes add up over reports, without repeats; what is open is only the latest', () => {
+  const t = {}
+  tasks.keepNotes(t, { decisions: ['A'], tried: ['B failed'], facts: ['x.js:3'], open: ['check prod'] })
+  tasks.keepNotes(t, { decisions: ['a', 'C'], tried: [], facts: [], open: [] })
+  tasks.keepNotes(t, undefined)
+  assert.deepEqual(t.handover.decisions.map(x => x.text), ['A', 'C'])
+  assert.deepEqual(t.handover.tried.map(x => x.text), ['B failed'])
+  assert.deepEqual(t.handover.open, [])
+})
+
+test('the summary gives unposted drafts, settled points and the words of the user in full', () => {
+  const s = tasks.freshSummary({ ...task('k', 'c'), settled: [{ point: 'old point', verdict: 'fixed', note: 'done' }] }, { said: ['do not touch the list page\nat all'], last: 'All done.' })
+  assert.match(s, /not posted yet \(your next report must give it again\): Done/)
+  assert.match(s, /Settled in earlier rounds.*\n- \[fixed\] old point: done/)
+  assert.match(s, /> do not touch the list page\n> at all/)
+  assert.match(s, /Your last message in the chat \(.*the record is right\):\nAll done\./)
+})
+
+test('every message of the user is carried over; in a very long chat the first and the newest, and the gap is said', () => {
+  const u = (text, o = {}) => ({ kind: 'user', text, ...o })
+  assert.deepEqual(tasks.usersWords([u('one'), u('from the hub', { auto: 'x' }), u('', { files: ['a.png'] })]), ['one', ' (attached: a.png)'])
+  assert.deepEqual(tasks.usersWords([{ kind: 'text', text: 'Shall I keep\nthe old name?' }, u('ok')]), ['ok (in answer to your: "Shall I keep the old name?")'])
+  const w = tasks.usersWords([u('first'), ...Array.from({ length: 20 }, (_, i) => u(`${i} ${'z'.repeat(1500)}`))])
+  assert.equal(w[0], 'first')
+  assert.match(w[1], /^\(\d+ more messages here/)
+  assert.match(w.at(-1), /^19 z/)
+})
+
+test('the comparison counts only rounds in a new session, and which ones got more comments', () => {
+  const r = tasks.freshTrial([{ rounds: [{ fresh: true, usd: 2 }, { fresh: false, usd: 9 }] }, { rounds: [{ fresh: true, usd: 4 }] }, {}])
+  assert.deepEqual(r, { rounds: 2, usd: 3, again: 1 })
 })
 
 test('a chat from before sizes were recorded is measured from the end of its session file', () => {

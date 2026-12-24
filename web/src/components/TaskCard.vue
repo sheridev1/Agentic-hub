@@ -1,13 +1,16 @@
 <template>
-  <div class="ah-toolbar q-px-md q-py-sm ah-task">
-    <div class="row items-center no-wrap q-gutter-x-sm">
-      <span class="ah-pill is-small" :class="t.working ? 'is-live' : pill.cls">{{ t.working ? (t.phaseLabel || 'Working') : pill.label }}<template v-if="t.working && t.phaseAt"> · {{ mins(t.phaseAt) }}</template></span>
-      <div class="col ellipsis text-body2 text-weight-medium" style="min-width: 0">{{ headline }}</div>
+  <component :is="side ? 'aside' : 'div'" class="ah-toolbar ah-task" :class="{ 'is-side': side }" :aria-label="side ? 'Task details' : undefined">
+    <div class="ah-task-head row items-center no-wrap q-gutter-x-sm">
+      <span class="ah-pill is-small" :class="t.working && !t.stopAsk ? 'is-live' : pill.cls">{{ t.working && !t.stopAsk ? (t.phaseLabel || 'Working') : pill.label }}<template v-if="t.working && t.phaseAt"> · {{ mins(t.phaseAt) }}</template></span>
+      <div class="col ellipsis text-body2" :class="isAsk ? 'text-weight-medium' : 'text-muted'" style="min-width: 0">{{ isAsk ? headline : checks }}</div>
       <span v-if="t.costUsd" class="text-caption text-muted">${{ t.costUsd.toFixed(2) }}</span>
       <a v-if="t.prUrl" :href="t.prUrl" target="_blank" class="text-caption">PR #{{ t.pr }}</a>
-      <q-btn flat round dense size="sm" :icon="open ? 'expand_less' : 'expand_more'" :aria-label="open ? 'Hide details' : 'Show details'" @click="open = !open" />
+      <q-btn v-if="stoppable(t)" outline dense no-caps size="sm" color="negative" icon="stop" label="Stop" class="q-px-sm" :loading="busy === 'stop'" @click="act('stop', 'stop')" />
+      <q-btn v-else-if="t.held && t.status === 'question'" outline dense no-caps size="sm" color="primary" icon="play_arrow" label="Start again" class="q-px-sm" :loading="busy === 'start'" @click="act('start', 'start')" />
+      <q-btn v-if="!side" flat round dense size="sm" :icon="open ? 'expand_less' : 'expand_more'" :aria-label="open ? 'Hide details' : 'Show details'" @click="open = !open" />
     </div>
-    <div class="text-caption text-muted q-mt-xs" style="overflow-wrap: anywhere">{{ checks }}</div>
+    <div v-if="isAsk && (open || side)" class="text-caption text-muted q-mt-xs" style="overflow-wrap: anywhere">{{ checks }}</div>
+    <div v-if="next" class="ah-next"><q-icon name="lightbulb" size="18px" /><span>{{ next }}</span></div>
     <div v-if="t.note && ['queued', 'offered'].includes(t.status)" class="text-caption q-mt-xs">{{ t.note }}</div>
     <div v-if="t.prState" class="text-caption q-mt-xs text-positive">PR {{ t.prState.toLowerCase() }}<template v-if="t.worktreeRemoved"> · worktree removed</template></div>
     <div v-if="t.merge" class="row items-center no-wrap q-gutter-x-sm q-mt-xs text-caption">
@@ -44,14 +47,14 @@
         </div>
         <div class="ah-draft text-body2" style="white-space: pre-wrap; overflow-wrap: anywhere">{{ t.ask.text }}</div>
         <div class="text-caption text-muted">{{ askWhere }}<template v-if="t.ask.url"> · <a :href="t.ask.url" target="_blank">open in {{ t.ask.jira ? 'Jira' : 'Google Chat' }}</a></template></div>
-        <div v-if="r?.answer" class="text-body2" style="white-space: pre-wrap; overflow-wrap: anywhere"><b>Answer:</b> {{ r.answer }}</div>
-        <div v-if="r?.needsBuilder" class="ah-alert is-warn">Needs a builder: {{ r.builderWhy }}</div>
+        <div v-if="r?.answer" class="text-body2" style="white-space: pre-wrap; overflow-wrap: anywhere"><b>What we found:</b> {{ r.answer }}</div>
+        <div v-if="r?.needsBuilder" class="ah-alert is-warn">Needs more work: {{ r.builderWhy }}</div>
         <div v-if="t.ask.replySent || (r?.reply && (t.ask.space || t.ask.jira))" class="column q-gutter-y-xs">
           <div class="text-caption text-weight-medium">{{ t.ask.replySentAt ? `Sent to ${t.ask.from}` : `Reply to ${t.ask.from}${t.ask.jira ? ` on ${t.ask.jira.key}` : ''} (not sent)` }}<template v-if="t.ask.replyUrl"> · <a :href="t.ask.replyUrl" target="_blank">open</a></template></div>
           <div class="ah-draft text-body2" style="white-space: pre-wrap">{{ t.ask.replySent || r.reply }}</div>
         </div>
       </template>
-      <div v-if="t.brief" class="text-caption" style="white-space: pre-wrap"><b>{{ t.briefFrom === 'ask' ? 'From the answer agent:' : "Brain's note:" }}</b> {{ t.brief }}</div>
+      <div v-if="t.brief" class="text-caption" style="white-space: pre-wrap"><b>{{ t.briefFrom === 'ask' ? 'Background:' : 'Note from the planner:' }}</b> {{ t.brief }}</div>
       <div v-if="r?.summary" class="text-body2">{{ r.summary }}</div>
       <div v-if="r?.question && t.status === 'question'" class="ah-alert is-warn" style="white-space: pre-wrap">{{ r.question }}</div>
       <div v-if="t.error" class="ah-alert is-error">{{ t.error }}</div>
@@ -69,11 +72,6 @@
         </div>
       </div>
 
-      <div v-if="r?.review || r?.qa" class="text-caption column q-gutter-y-xs">
-        <div v-if="r.review"><b>code-review:</b> {{ r.review.summary }}</div>
-        <div v-if="r.qa"><b>QA ({{ r.qa.status }}):</b> {{ r.qa.summary }}</div>
-      </div>
-
       <div v-if="r?.files?.length" class="text-caption" style="overflow-wrap: anywhere">
         <b>Files to commit:</b> {{ r.files.join(', ') }}
         <div v-if="r.unlisted?.length" class="text-warning">Also changed, not committed: {{ r.unlisted.join(', ') }}</div>
@@ -87,6 +85,15 @@
           <div v-else class="ah-draft text-body2">{{ x.sent || x.text }}</div>
           <div class="text-caption text-muted">{{ x.commentId ? `Reply to comment ${x.commentId}` : 'General comment on the PR' }}<template v-if="x.postedAt"> · posted <a v-if="x.url" :href="x.url" target="_blank">open</a></template></div>
         </div>
+      </div>
+
+      <details class="ah-more">
+        <summary>Details and activity</summary>
+        <div class="column no-wrap q-gutter-y-md">
+        <div v-if="!isAsk && t.branch" class="text-caption"><b>Branch:</b> <span class="ah-mono">{{ t.branch }}</span></div>
+      <div v-if="r?.review || r?.qa" class="text-caption column q-gutter-y-xs">
+        <div v-if="r.review"><b>Code review:</b> {{ r.review.summary }}</div>
+        <div v-if="r.qa"><b>Testing:</b> {{ r.qa.summary }}</div>
       </div>
 
       <!-- how the work went: this task's numbers, each next to the typical builder task of the last 7 days -->
@@ -114,7 +121,7 @@
           <div v-if="cutLine" class="text-caption">{{ cutLine }}</div>
           <div class="text-caption text-muted">A part that doesn't apply to this task is left out, and the rest is scaled to 100.</div>
         </div>
-        <div v-if="scErr" class="text-caption text-negative">{{ scErr }}</div>
+        <div v-if="scErr" class="text-caption text-muted">{{ scErr }}</div>
         <q-skeleton v-else-if="!sc" type="rect" height="64px" animation="wave" />
         <div v-else class="ah-score">
           <div v-for="c in cells" :key="c.label" class="ah-score-cell" :tabindex="c.tip ? 0 : undefined">
@@ -138,14 +145,16 @@
           <div v-for="(l, i) in (allLog ? t.log : t.log.slice(-6))" :key="i">{{ when(l.at) }} · {{ l.text }}</div>
         </div>
       </div>
+        </div>
+      </details>
     </div>
 
-    <div class="row q-gutter-sm q-mt-sm items-center">
+    <div class="ah-task-acts row q-gutter-sm items-center">
       <q-btn v-if="!isAsk" flat dense no-caps class="ah-ghost" icon="difference" label="Changes" :disable="!!t.worktreeRemoved" @click="emit('diff')" />
       <q-btn v-if="canSendReply" unelevated rounded no-caps color="primary" icon="send" :label="t.ask.triage ? `Comment on ${t.ask.jira.key}` : t.ask.jira ? `Reply on ${t.ask.jira.key}` : 'Send reply'" :loading="busy === 'chat-reply'" :disable="!!busy || !!t.acting" @click="sendReply" />
       <q-btn v-if="isAsk && r?.reply && !t.ask.space && !t.ask.jira" flat dense no-caps class="ah-ghost" icon="content_copy" label="Copy reply" @click="copyReply" />
       <q-btn v-if="canStartBuilder && r?.pr && (r.needsBuilder || r.merge)" unelevated rounded no-caps color="primary" :icon="r.merge ? 'merge' : 'build'" :label="r.merge ? `Merge develop into #${r.pr.id}` : `Work on PR #${r.pr.id}`" :loading="busy === 'builder'" :disable="!!busy" @click="startOnPr" />
-      <q-btn v-else-if="canStartBuilder && r?.needsBuilder" unelevated rounded no-caps color="primary" icon="build" :label="r.builderMode === 'investigate' ? 'Start builder to investigate' : 'Start builder'" :loading="busy === 'builder'" :disable="!!busy" @click="startBuilder(r.builderMode || 'build')" />
+      <q-btn v-else-if="canStartBuilder && r?.needsBuilder" unelevated rounded no-caps color="primary" icon="build" :label="r.builderMode === 'investigate' ? 'Look into it further' : 'Start the work'" :loading="busy === 'builder'" :disable="!!busy" @click="startBuilder(r.builderMode || 'build')" />
       <q-btn v-if="steps.length" unelevated rounded no-caps :color="shipColor" icon="rocket_launch" label="Ship" :loading="busy === 'ship'" :disable="t.working" @click="ship" />
       <q-btn v-if="waitingReplies.length && !editing" flat dense no-caps class="ah-ghost" icon="edit" label="Edit replies" @click="startEdit" />
       <q-btn v-else-if="editing" flat dense no-caps class="ah-ghost" label="Done editing" @click="editing = false" />
@@ -155,36 +164,36 @@
       <q-btn v-if="t.prState && !t.worktreeRemoved" flat dense no-caps class="ah-ghost" icon="delete_sweep" label="Remove worktree" :loading="busy === 'rm'" @click="removeWorktree" />
       <q-space />
       <q-btn v-if="canComplete" flat dense no-caps color="positive" icon="task_alt" label="Complete" :loading="busy === 'complete'" :disable="!!busy || !!t.acting" @click="complete" />
-      <q-btn flat round dense size="sm" icon="more_horiz" class="ah-ghost" aria-label="More actions">
+      <q-btn flat round dense size="sm" icon="more_horiz" class="ah-ghost ah-more" aria-label="More actions">
         <q-menu auto-close>
           <q-list dense style="min-width: 200px">
             <q-item v-if="canCommit" clickable :disable="t.working" @click="commit"><q-item-section>Commit & push only</q-item-section></q-item>
             <q-item v-if="waitingReplies.length" clickable :disable="t.working" @click="postReplies"><q-item-section>Post replies only</q-item-section></q-item>
             <q-item v-if="t.kind === 'ticket' && t.commits?.length && !t.pr" clickable :disable="t.working" @click="openPr"><q-item-section>Open PR only</q-item-section></q-item>
             <q-item v-if="!isAsk && t.worktree && !t.worktreeRemoved" clickable :disable="t.working || !!busy" @click="bringLocal()"><q-item-section>Bring changes to my checkout</q-item-section></q-item>
-            <q-item v-if="canStartBuilder" clickable @click="startBuilder('build')"><q-item-section>Start a builder to fix it</q-item-section></q-item>
-            <q-item v-if="canStartBuilder" clickable @click="startBuilder('investigate')"><q-item-section>Start a builder to investigate</q-item-section></q-item>
+            <q-item v-if="canStartBuilder" clickable @click="startBuilder('build')"><q-item-section>Start work to fix it</q-item-section></q-item>
+            <q-item v-if="canStartBuilder" clickable @click="startBuilder('investigate')"><q-item-section>Look into it further</q-item-section></q-item>
             <q-item v-if="!['closed', 'running'].includes(t.status) && !t.working" clickable class="text-negative" @click="close"><q-item-section>Close task</q-item-section></q-item>
           </q-list>
         </q-menu>
       </q-btn>
     </div>
     <div v-if="!t.gate.ok && r?.files?.length && !t.gate.done" class="text-caption q-mt-xs" :class="t.gate.force ? 'text-warning' : 'text-muted'">Commit & push: {{ t.gate.why }}</div>
-  </div>
+  </component>
 </template>
 
 <script setup>
 import { useQuasar } from 'quasar'
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
-import { TASK_STATUS, api, now } from '../store.js'
+import { api, now, stoppable, taskPill } from '../store.js'
 
-const props = defineProps({ task: { type: Object, required: true } })
+const props = defineProps({ task: { type: Object, required: true }, side: Boolean })
 const emit = defineEmits(['diff'])
 const $q = useQuasar()
 const t = computed(() => props.task)
 const r = computed(() => t.value.result)
-const open = ref(['ready', 'question', 'blocked', 'failed'].includes(props.task.status))
-watch(() => t.value.status, s => { if (['ready', 'question', 'blocked', 'failed'].includes(s)) open.value = true })
+// beside the conversation it is always open; above it (a narrower screen) it starts folded, so the messages have room
+const open = ref(props.side)
 const busy = ref('')
 const editing = ref(false)
 const edits = reactive({})
@@ -198,7 +207,7 @@ const VERDICT = {
   finding: { label: 'Finding', cls: 'is-info' },
   'pre-existing': { label: 'Pre-existing', cls: '' }
 }
-const pill = computed(() => TASK_STATUS[t.value.status] || { label: t.value.status, cls: '' })
+const pill = computed(() => taskPill(t.value))
 const isAsk = computed(() => t.value.kind === 'ask')
 const ASK_KIND = {
   question: { label: 'Question', icon: 'help_outline' },
@@ -214,14 +223,14 @@ const askWhere = computed(() => {
   return !a.space ? 'You asked it here' : `${a.from} · ${a.dm ? 'direct message' : a.spaceName || 'a space'}${at}`
 })
 const answered = computed(() => isAsk.value && !!r.value && !t.value.working && t.value.status !== 'running')
-const canSendReply = computed(() => answered.value && !!(t.value.ask.space || t.value.ask.jira) && !!r.value.reply && !t.value.ask.replySentAt)
+const canSendReply = computed(() => answered.value && !!(t.value.ask.space || t.value.ask.jira) && !!r.value.reply && !t.value.ask.replySentAt && t.value.status !== 'queued')
 const canStartBuilder = computed(() => answered.value && !t.value.builderTaskId)
 const headline = computed(() => isAsk.value
   ? t.value.ask.triage
     ? `Triage · ${t.value.ask.jira.key}`
     : t.value.ask.jira
     ? `${t.value.ask.from} mentioned you on ${t.value.ask.jira.key}`
-    : `Question from ${t.value.ask.from === 'You' ? 'you' : t.value.ask.from}${t.value.ask.space ? ` · ${t.value.ask.dm ? 'DM' : t.value.ask.spaceName || 'Google Chat'}` : ''}`
+    : `${t.value.ask.from === 'You' ? 'Your question' : t.value.ask.from}${t.value.ask.space ? ` · ${t.value.ask.dm ? 'DM' : t.value.ask.spaceName || 'Google Chat'}` : ''}`
   : t.value.kind === 'pr-comments'
   ? `${t.value.comments} review comment${t.value.comments === 1 ? '' : 's'} on PR #${t.value.pr}`
   : t.value.kind === 'pr-work' ? `PR #${t.value.pr} · ${t.value.branch}`
@@ -250,18 +259,32 @@ const mins = ts => { const m = Math.max(0, Math.round((now.value - ts) / 60e3));
 const checks = computed(() => {
   const x = r.value
   if (isAsk.value) {
-    if (!x || t.value.status === 'running') return t.value.ask.jira ? 'The answer agent is reading the ticket to work out what they need: Sonnet, read-only. Nothing is posted.' : 'The answer agent is on it: Sonnet, read-only, on develop. Nothing is sent.'
-    return [x.asks && ASK_KIND[x.asks]?.label, `${x.confidence} confidence`, x.needsBuilder ? 'needs a builder' : 'no builder needed', t.value.builderTaskId && 'a builder took it over',
+    if (!x || t.value.status === 'running') return t.value.ask.jira ? 'Reading the ticket to work out what they need. Nothing is sent without you.' : 'Looking into it. Nothing is sent without you.'
+    return [x.asks && ASK_KIND[x.asks]?.label, { high: 'Checked', medium: 'Likely right, not fully checked', low: 'Unsure, check before sending' }[x.confidence], x.needsBuilder && 'needs a code change', t.value.builderTaskId && 'work started',
       (t.value.ask.space || t.value.ask.jira) && (t.value.ask.replySentAt ? 'reply sent' : x.reply ? 'reply not sent' : 'no reply drafted')].filter(Boolean).join(' · ')
   }
-  if (!x) return t.value.working || t.value.status === 'running' ? 'The builder is working: checking each point, fixing, then code-review and QA. Nothing is committed.' : 'No report yet.'
+  if (!x) return t.value.working || t.value.status === 'running' ? 'In progress: making the change, then reviewing and testing it. Nothing is published yet.' : 'No report yet.'
   const parts = []
-  if (x.review) parts.push(`code-review: ${x.review.ran ? 'ran' : 'not run'}`)
-  parts.push(`QA: ${x.qa?.status || 'not run'}`)
+  if (x.review) parts.push(x.review.ran ? 'Reviewed' : 'Not reviewed')
+  parts.push({ passed: 'Tests passed', failed: 'Tests failed', blocked: 'Testing blocked' }[x.qa?.status] || 'Not tested')
   if (x.files?.length) parts.push(`${x.files.length} file${x.files.length === 1 ? '' : 's'}, +${x.size?.added || 0} −${x.size?.removed || 0}`)
-  parts.push(x.committed ? `committed ${x.committed}` : x.files?.length ? 'not committed' : 'no code change')
+  parts.push(x.committed ? 'Saved to the branch' : x.files?.length ? 'Not published yet' : 'No code change')
   if (replies.value.length) parts.push(`${replies.value.length - waitingReplies.value.length} of ${replies.value.length} replies posted`)
   return parts.join(' · ')
+})
+// the one thing for the user to do now, in plain words
+const next = computed(() => {
+  const x = t.value
+  if (x.stopAsk) return 'Stopping. It finishes the step it is on first.'
+  if (x.working || x.status === 'running') return "The assistant is working on this. You don't need to do anything."
+  if (x.held && x.status === 'question') return "You stopped this. Press Start again when you're ready."
+  if (x.status === 'question') return 'It needs your answer. Pick an option or type your reply in the chat.'
+  if (x.status === 'blocked') return "It can't go on by itself. Read why, then reply in the chat."
+  if (x.status === 'failed') return 'Something went wrong. Press Try again, or tell it what to change in the chat.'
+  if (canSendReply.value) return 'Read the reply. Send it, or ask for a change in the chat.'
+  if (x.status !== 'ready') return ''
+  if (steps.value.length) return 'Look over the changes, then press Ship to publish them.'
+  return "Read the result. If you're happy with it, press Complete."
 })
 const time = ts => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 // the activity log spans days: older lines carry their date
@@ -275,7 +298,7 @@ const scLoading = ref(false)
 async function loadScore () {
   if (isAsk.value) return
   scLoading.value = true
-  try { sc.value = await api(`/api/tasks/${t.value.id}/scorecard`); scErr.value = '' } catch (e) { scErr.value = `Scorecard: ${e.message}` } finally { scLoading.value = false }
+  try { sc.value = await api(`/api/tasks/${t.value.id}/scorecard`); scErr.value = '' } catch (e) { scErr.value = 'No numbers for this task yet.' } finally { scLoading.value = false }
 }
 let scSoon
 watch(() => [open.value, t.value.id], ([o], old) => {
@@ -484,7 +507,7 @@ function copyReply () {
 // a builder takes over with what the answer agent found; its commits and PR go under a ticket
 function startBuilder (mode) {
   $q.dialog({
-    title: mode === 'investigate' ? 'Start a builder to investigate' : 'Start a builder to fix it',
+    title: mode === 'investigate' ? 'Look into it further' : 'Start work to fix it',
     message: `It gets the question and everything the answer agent found, in its own chat and worktree (Opus, with code-review and QA${mode === 'investigate' ? ', no code change' : ''}). Which Jira ticket is the work for?`,
     prompt: { model: r.value?.ticket || '', type: 'text', outlined: true, dense: true, placeholder: 'FM-1234' },
     cancel: { flat: true, noCaps: true },

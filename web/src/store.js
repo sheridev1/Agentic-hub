@@ -48,10 +48,22 @@ export function enterSends (fn) {
   }
 }
 
+// how the app looks: 'auto' follows the computer, else true (dark) or false (light); kept in this browser
+export const look = () => ({ dark: true, light: false })[localStorage.getItem('ah-look')] ?? 'auto'
+export const setLook = ($q, v) => { localStorage.setItem('ah-look', v); $q.dark.set(look()) }
+
+// replies on their way out or being closed: hidden from the lists for the few seconds in which Undo is offered
+export const held = reactive({})
+// a reply the user has edited, by task: moving to another message and back keeps the words
+export const replyText = reactive({})
+window.addEventListener('beforeunload', e => { if (Object.values(held).includes('waiting')) e.preventDefault() })
+
 export const chatById = id => state.chats.find(c => c.id === id)
 
 export const now = ref(Date.now())
 setInterval(() => { now.value = Date.now() }, 30e3)
+// a steady colour per person, so a list can be scanned by face
+export const tint = name => ({ '--h': [215, 262, 172, 28, 338, 142, 48][[...String(name || '')].reduce((n, c) => (n * 33 + c.charCodeAt(0)) >>> 0, 5381) % 7] })
 export function ago (ts, short = false) {
   const m = Math.floor((now.value - ts) / 60e3)
   if (m < 1) return 'just now'
@@ -65,21 +77,34 @@ export function prTitle (title = '') {
   const m = title.match(/^(?:tenant=\S+\s+)?\w+:\s*(fm-\d+)\s*(?:#time\s+(?:\d+(?:\.\d+)?[hm]\s*)+)?(.*)$/i)
   return m ? { key: m[1].toUpperCase(), text: m[2].trim() || title } : { key: '', text: title }
 }
+// How a task, ticket or chat title reads on screen: its ticket key apart, the team's "V5 || Area ||" marks as dots, no
+// markdown. The full title stays in the tooltip.
+export const plain = (s = '') => String(s).replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^#+\s*/, '').trim()
+export function niceTitle (title = '') {
+  const pr = prTitle(title)
+  let key = pr.key
+  let text = pr.text
+  const m = !key && text.match(/^(?:#\d+\s+)?([A-Z][A-Z0-9]+-\d+)[\s:·—-]*(.+)$/)
+  if (m) { key = m[1]; text = m[2] }
+  text = plain(text).replace(/\s*\|\|\s*/g, ' · ').replace(/^[A-Z0-9]{1,4}( [A-Z]{1,3})? · (?=.)/, '')
+  return { key, text }
+}
+export const taskTitle = t => { const n = niceTitle(t.ticketInfo?.summary && t.ticket ? `${t.ticket} ${t.ticketInfo.summary}` : t.title); return { key: n.key || (t.pr ? `PR #${t.pr}` : ''), text: n.text } }
 // Background watchers (server/watcher.js). mark: how the server starts the messages it posts into the chat.
 export const WATCH = {
   prwatch: {
-    label: 'PR watcher', icon: 'visibility', mark: '🔔 PR watcher', headIcon: 'notifications_active',
-    blurb: 'Get a notification when someone comments on, approves or merges one of your open PRs.',
+    label: 'Pull request alerts', icon: 'rate_review', mark: '🔔 PR watcher', headIcon: 'notifications_active',
+    blurb: 'Tells you when someone comments on, approves or merges one of your pull requests.',
     empty: ['Watching your pull requests', 'New comments, reviews and merges will show up here.'], placeholder: 'Ask about a comment…'
   },
   pipewatch: {
-    label: 'Pipeline watcher', icon: 'traffic', mark: '🚦 Pipeline watcher', headIcon: 'traffic',
-    blurb: 'Resumes your halted PR pipelines, and tells you when one fails or a preview link goes live or expires.',
+    label: 'Build alerts', icon: 'published_with_changes', mark: '🚦 Pipeline watcher', headIcon: 'traffic',
+    blurb: 'Restarts paused builds and tells you when one fails, or when a preview link goes live or expires.',
     empty: ['Watching your pipelines', 'Halted pipelines get resumed; failures and preview links show up here.'], placeholder: 'Ask about a pipeline…'
   },
   brain: {
-    label: 'Brain', icon: 'psychology', mark: '🧠 Brain inbox', headIcon: 'psychology',
-    empty: ['Your day starts here', 'The start of day and every update reach the Brain in this chat.'], placeholder: 'Tell the Brain…'
+    label: 'Daily planner', icon: 'event_note', mark: '🧠 Brain inbox', headIcon: 'psychology',
+    empty: ['Your day starts here', 'Your plan for the day and every update show up here.'], placeholder: 'Message the planner…'
   }
 }
 
@@ -91,7 +116,7 @@ export function askReason ($q, { title, message, ok, color = 'primary' }, fn) {
   $q.dialog({
     title,
     message,
-    prompt: { model: '', type: 'text', placeholder: 'Why? Optional, the Brain learns from it', outlined: true, dense: true },
+    prompt: { model: '', type: 'text', placeholder: 'Why? Optional, it helps future suggestions', outlined: true, dense: true },
     style: 'white-space: pre-wrap',
     cancel: { flat: true, noCaps: true, label: 'Cancel' },
     ok: { unelevated: true, noCaps: true, color, label: ok }
@@ -107,10 +132,17 @@ export const STAGES = {
   wrapped: { label: 'Wrapped up', cls: '' },
   failed: { label: 'Failed', cls: 'is-error' }
 }
+// Drafted replies to people who wrote in Google Chat or Jira, newest first. Older ones stay on the Work page: a late
+// reply is rarely still right, so they are not offered for a quick Send.
+const REPLY_DAYS = 3
+export const repliesToSend = () => (state.tasks?.tasks || [])
+  .filter(t => !held[t.id] && t.kind === 'ask' && t.status === 'ready' && !t.working && t.result?.reply && !t.ask.triage && !t.ask.replySentAt && (t.ask.space || t.ask.jira) &&
+    now.value - (Date.parse(t.ask.lastAt || t.ask.at) || t.createdAt) < REPLY_DAYS * 864e5)
+  .sort((a, b) => (Date.parse(b.ask.lastAt || b.ask.at) || b.createdAt) - (Date.parse(a.ask.lastAt || a.ask.at) || a.createdAt))
 export const needsYouCount = () => {
   const d = state.brain?.day
-  if (!d) return 0
-  return d.drafts.filter(x => x.status === 'waiting').length +
+  if (!d) return repliesToSend().length
+  return repliesToSend().length + d.drafts.filter(x => x.status === 'waiting').length +
     d.tasks.filter(t => ['proposed', 'proposed-later', 'question', 'blocked'].includes(t.status)).length +
     (d.plan?.standup && !d.standupPostedAt ? 1 : 0) +
     (state.brain?.ppl?.ok === false ? 1 : 0) +
@@ -120,15 +152,17 @@ export const needsYouCount = () => {
 export const taskOfChat = chatId => state.tasks?.tasks.find(t => t.chatId === chatId)
 export const TASK_STATUS = {
   offered: { label: 'New', cls: 'is-info' },
-  queued: { label: 'Queued', cls: 'is-info' },
-  running: { label: 'Working', cls: 'is-live' },
-  ready: { label: 'Waiting for you', cls: 'is-warn' },
-  question: { label: 'Question', cls: 'is-warn' },
+  queued: { label: 'Queued', cls: '' },
+  running: { label: 'In progress', cls: 'is-live' },
+  ready: { label: 'Ready for you', cls: 'is-info' },
+  question: { label: 'Needs an answer', cls: 'is-warn' },
   blocked: { label: 'Blocked', cls: 'is-error' },
   failed: { label: 'Failed', cls: 'is-error' },
   done: { label: 'Done', cls: '' },
   closed: { label: 'Closed', cls: '' }
 }
+export const taskPill = t => t.stopAsk ? { label: 'Stopping…', cls: 'is-warn' } : t.held && t.status === 'question' ? { label: 'Stopped', cls: '' } : TASK_STATUS[t.status] || { label: t.status, cls: '' }
+export const stoppable = t => !t.stopAsk && t.kind !== 'ask' && (t.working || ['running', 'queued'].includes(t.status))
 // tasks that wait for the user: a result to check, a question, a new ticket to start or not
 export const tasksWaitingCount = () => (state.tasks?.tasks || []).filter(t => ['ready', 'question', 'blocked', 'failed', 'offered'].includes(t.status)).length
 export const modelLabel = v => state.me?.models.find(m => m.value === v)?.label || v

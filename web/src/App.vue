@@ -1,50 +1,37 @@
 <template>
-  <!-- L: the chat list stays put with its own scroll; only the page scrolls -->
-  <q-layout view="hHh LpR fFf">
+  <!-- the sidebar runs full height beside the header; only the page scrolls -->
+  <q-layout view="lHh LpR fFf">
     <template v-if="state.authed">
-      <q-header class="ah-header">
+      <q-header class="ah-header" :class="{ 'is-chat': state.route.name === 'chat' }">
         <q-toolbar style="min-height: 56px">
-          <q-btn flat round dense icon="menu" aria-label="Chats" @click="drawer = !drawer" />
-          <q-btn v-if="state.route.name !== 'home'" flat round dense icon="home" aria-label="Home" class="q-ml-xs" @click="go('#/')"><q-tooltip>Home</q-tooltip></q-btn>
-          <q-toolbar-title class="row items-center no-wrap q-gutter-x-sm cursor-pointer" style="min-width: 0" @click="go('#/')">
-            <img v-if="state.route.name === 'home'" src="/icon.svg" alt="" width="26" height="26" style="border-radius: 7px">
-            <div class="column no-wrap" style="min-width: 0; line-height: 1.2">
-              <div class="text-subtitle1 text-weight-bold ellipsis">{{ title }}</div>
-              <div v-if="subtitle" class="text-caption text-muted ellipsis">{{ subtitle }}</div>
-            </div>
+          <q-btn v-if="$q.screen.lt.md || !drawer" flat round dense icon="menu" aria-label="Open the menu" @click="drawer = !drawer" />
+          <q-toolbar-title class="column no-wrap" style="min-width: 0; line-height: 1.25">
+            <div class="text-subtitle1 text-weight-bold ellipsis"><template v-if="state.route.name === 'chat' || $q.screen.lt.md">{{ title }}</template></div>
+            <div v-if="subtitle" class="text-caption text-muted ellipsis">{{ subtitle }}</div>
           </q-toolbar-title>
           <span v-if="!state.connected" class="ah-pill is-error q-mr-sm"><q-icon name="cloud_off" size="14px" />Reconnecting</span>
-          <q-btn flat round dense icon="dashboard" aria-label="Tickets dashboard" @click="go('#/tickets')"><q-tooltip>Tickets</q-tooltip></q-btn>
-          <q-btn flat round dense icon="task_alt" aria-label="Tasks" @click="go('#/tasks')">
-            <q-badge v-if="waitingTasks" color="warning" floating rounded>{{ waitingTasks }}</q-badge>
-            <q-tooltip>Tasks</q-tooltip>
-          </q-btn>
-          <q-btn v-if="state.brain?.enabled" flat round dense icon="inbox" aria-label="Needs you" @click="go('#/needs')">
-            <q-badge v-if="needs" color="primary" floating rounded>{{ needs }}</q-badge>
-            <q-tooltip>Needs you</q-tooltip>
-          </q-btn>
-          <q-btn flat round dense icon="notifications_none" aria-label="Approvals" @click="go('#/approvals')">
-            <q-badge v-if="state.approvals.length" color="negative" floating rounded>{{ state.approvals.length }}</q-badge>
-          </q-btn>
-          <q-btn flat round dense icon="more_vert" aria-label="Menu">
-            <q-menu auto-close>
-              <q-list style="min-width: 220px">
-                <q-item clickable @click="turnOnPush"><q-item-section avatar><q-icon name="notifications" /></q-item-section><q-item-section>Enable notifications</q-item-section></q-item>
-                <q-item clickable @click="testPush"><q-item-section avatar><q-icon name="campaign" /></q-item-section><q-item-section>Send test notification</q-item-section></q-item>
-                <q-item clickable @click="go('#/tickets')"><q-item-section avatar><q-icon name="dashboard" /></q-item-section><q-item-section>Tickets</q-item-section></q-item>
-                <q-item clickable @click="go('#/tasks')"><q-item-section avatar><q-icon name="task_alt" /></q-item-section><q-item-section>Tasks</q-item-section></q-item>
-                <q-item clickable @click="go('#/team')"><q-item-section avatar><q-icon name="groups" /></q-item-section><q-item-section>Team</q-item-section></q-item>
-                <q-item clickable @click="go('#/mcp')"><q-item-section avatar><q-icon name="power" /></q-item-section><q-item-section>MCP servers</q-item-section></q-item>
-                <q-item clickable @click="go('#/audit')"><q-item-section avatar><q-icon name="receipt_long" /></q-item-section><q-item-section>Audit log</q-item-section></q-item>
+          <div id="ah-head-actions" class="row items-center no-wrap q-gutter-x-xs" />
+          <builder-switch v-if="state.route.name !== 'chat' || $q.screen.gt.sm" />
+          <q-btn v-if="state.approvals.length" unelevated no-caps dense color="primary" class="q-px-sm q-mr-xs" :label="`${state.approvals.length} to approve`" @click="go('#/approvals')" />
+          <q-btn flat round dense icon="account_circle" aria-label="Account and settings">
+            <q-menu>
+              <q-list style="min-width: 260px">
+                <div class="q-px-md q-pt-sm text-caption text-muted">Appearance</div>
+                <div class="ah-tabs q-mx-sm q-my-sm" role="group" aria-label="Appearance">
+                  <button v-for="x in LOOKS" :key="x.v" type="button" :class="{ 'is-on': mode === x.v }" :aria-pressed="mode === x.v" @click="pickLook(x.v)">{{ x.label }}</button>
+                </div>
+                <q-separator class="q-my-xs" />
+                <q-item v-close-popup clickable @click="turnOnPush"><q-item-section>Turn on notifications</q-item-section></q-item>
+                <q-item v-close-popup clickable @click="testPush"><q-item-section>Send a test notification</q-item-section></q-item>
                 <q-separator />
-                <q-item clickable @click="logout"><q-item-section avatar><q-icon name="logout" /></q-item-section><q-item-section>Sign out</q-item-section></q-item>
+                <q-item clickable @click="logout"><q-item-section>Sign out</q-item-section></q-item>
               </q-list>
             </q-menu>
           </q-btn>
         </q-toolbar>
       </q-header>
 
-      <q-drawer v-model="drawer" show-if-above bordered :width="320">
+      <q-drawer v-model="drawer" show-if-above :width="268">
         <chat-list @picked="drawer = $q.screen.gt.sm" />
       </q-drawer>
 
@@ -61,7 +48,8 @@
       </q-page-container>
     </template>
 
-    <q-page-container v-else-if="state.authed === false">
+    <command-palette v-if="state.authed" />
+    <q-page-container v-if="state.authed === false">
       <login-page />
     </q-page-container>
   </q-layout>
@@ -73,6 +61,8 @@ import { computed, ref } from 'vue'
 import ApprovalsPage from './components/ApprovalsPage.vue'
 import AuditPage from './components/AuditPage.vue'
 import McpPage from './components/McpPage.vue'
+import BuilderSwitch from './components/BuilderSwitch.vue'
+import CommandPalette from './components/CommandPalette.vue'
 import ChatList from './components/ChatList.vue'
 import ChatView from './components/ChatView.vue'
 import HomePage from './components/HomePage.vue'
@@ -81,30 +71,34 @@ import NeedsYouPage from './components/NeedsYouPage.vue'
 import TasksPage from './components/TasksPage.vue'
 import TeamPage from './components/TeamPage.vue'
 import TicketsPage from './components/TicketsPage.vue'
-import { ROLES, WATCH, api, chatById, connect, enablePush, go, modelLabel, needsYouCount, refresh, state, tasksWaitingCount } from './store.js'
+import { icons } from './icons.js'
+import { ROLES, WATCH, api, chatById, connect, enablePush, go, look, niceTitle, refresh, setLook, state, taskOfChat, taskTitle } from './store.js'
 
 const $q = useQuasar()
+// one line-icon style everywhere (icons.js); a name it does not have falls back to the outlined Material font
+$q.iconMapFn = name => icons[name] ? { icon: icons[name] } : /^[a-z][a-z0-9_]*$/.test(name) && name !== 'none' ? { icon: `o_${name}` } : undefined
 const drawer = ref(false)
-const needs = computed(needsYouCount)
-const waitingTasks = computed(tasksWaitingCount)
+const LOOKS = [{ v: 'auto', label: 'Automatic' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }]
+const mode = ref({ true: 'dark', false: 'light' }[look()] || 'auto')
+function pickLook (v) { mode.value = v; setLook($q, v) }
 
 const title = computed(() => ({
-  chat: chatById(state.route.id)?.title || 'Chat',
-  approvals: 'Approvals',
-  needs: 'Needs you',
-  team: 'Team',
-  audit: 'Audit log',
-  mcp: 'MCP servers',
-  tasks: 'Tasks',
+  chat: (chatById(state.route.id)?.kind === 'task' && taskOfChat(state.route.id) ? taskTitle(taskOfChat(state.route.id)) : niceTitle(chatById(state.route.id)?.title || 'Chat')).text,
+  approvals: 'Permission requests',
+  needs: 'Inbox',
+  team: 'Automation',
+  audit: 'Activity log',
+  mcp: 'Connections',
+  tasks: 'Work',
   tickets: 'Tickets'
-})[state.route.name] || 'Agent Hub')
+})[state.route.name] || 'Home')
 
 const STATUS = { running: 'Working…', waiting: 'Waiting for you', error: 'Error', idle: '' }
 const subtitle = computed(() => {
   if (state.route.name === 'approvals') return state.approvals.length ? `${state.approvals.length} waiting for you` : ''
   const c = state.route.name === 'chat' && chatById(state.route.id)
   if (!c) return ''
-  return [STATUS[c.status], WATCH[c.kind]?.label || ROLES[c.kind] || (c.kind === 'task' ? 'Task' : c.repo), modelLabel(c.model)].filter(Boolean).join(' · ')
+  return [niceTitle(c.title).key, STATUS[c.status], WATCH[c.kind]?.label || ROLES[c.kind] || (c.kind === 'task' ? 'Task' : c.kind === 'ask' ? 'Question' : c.repo)].filter(Boolean).join(' · ')
 })
 
 refresh().then(connect, () => {})

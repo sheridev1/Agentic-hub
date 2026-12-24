@@ -157,6 +157,9 @@ export async function connect (repo) {
     },
     // the user's own PRs in any state, updated since sinceIso (newest first): the learner reads their reviews
     myPullRequests: (sinceIso, max = 3) => pages(`${base}?pagelen=50&state=OPEN&state=MERGED&state=DECLINED&sort=-updated_on&q=${encodeURIComponent(`author.uuid="${user.uuid}" AND updated_on > ${sinceIso}`)}`, max),
+    // anyone's open or merged PRs with this text (a ticket key) in the title or the branch name, and those from one branch
+    pullRequestsNaming: text => pages(`${base}?pagelen=20&sort=-updated_on&q=${encodeURIComponent(`(state="OPEN" OR state="MERGED") AND (title ~ "${text}" OR source.branch.name ~ "${text}")`)}`, 1),
+    pullRequestsFrom: branch => pages(`${base}?pagelen=5&sort=-updated_on&q=${encodeURIComponent(`(state="OPEN" OR state="MERGED") AND source.branch.name = "${branch}"`)}`, 1),
     comments: n => pages(`${base}/${n}/comments?pagelen=100`),
     pullRequest: n => get(`${base}/${n}`),
     // Build statuses of the PR's commits. The Git login can read these, unlike Pipelines.

@@ -5,36 +5,40 @@
       This chat no longer exists.
     </div>
     <template v-else>
-      <div class="ah-toolbar row items-center no-wrap q-px-sm q-py-xs q-gutter-x-sm">
-        <q-select :model-value="chat.model" :options="state.me.models" emit-value map-options dense borderless options-dense class="col ah-select-pill is-compact" aria-label="Model" @update:model-value="v => patch({ model: v })">
-          <template #prepend><q-icon name="auto_awesome" size="16px" /></template>
+      <teleport to="#ah-head-actions">
+        <q-btn flat dense no-caps class="ah-ghost" icon="tune" :label="$q.screen.gt.sm ? 'Settings' : undefined" aria-label="Settings">
+          <q-menu><div class="q-pa-md column q-gutter-y-md" style="width: 260px">
+        <q-select :model-value="chat.model" :options="state.me.models" emit-value map-options dense outlined options-dense label="AI model" @update:model-value="v => patch({ model: v })">
         </q-select>
-        <q-select :model-value="chat.permissionMode" :options="state.me.modes" emit-value map-options dense borderless options-dense class="col ah-select-pill is-compact" aria-label="Permissions" @update:model-value="v => patch({ permissionMode: v })">
-          <template #prepend><q-icon name="shield" size="16px" /></template>
+        <q-select :model-value="chat.permissionMode" :options="state.me.modes" emit-value map-options dense outlined options-dense label="Permissions" @update:model-value="v => patch({ permissionMode: v })">
         </q-select>
+          </div></q-menu>
+        </q-btn>
         <q-btn v-if="mcpDown.length" flat round dense icon="power_off" color="warning" :aria-label="`${mcpDown.length} MCP server not connected`" @click="showInfo = true">
           <q-tooltip>Not connected: {{ mcpDown.map(m => m.name).join(', ') }}. Tap to reconnect.</q-tooltip>
         </q-btn>
-        <q-btn flat round dense icon="difference" aria-label="Changes" @click="showDiff = true" />
+        <q-btn v-if="!task && chat.kind !== 'ask'" flat dense no-caps class="ah-ghost" icon="difference" :label="$q.screen.gt.sm ? 'Changes' : undefined" aria-label="Changes" @click="showDiff = true" />
+        <q-btn v-if="task && wide" flat dense no-caps class="ah-ghost" icon="side_panel" :label="panel ? 'Hide details' : 'Show details'" :aria-expanded="panel" @click="togglePanel" />
         <q-btn flat round dense icon="more_vert" aria-label="Chat menu">
           <q-menu auto-close>
             <q-list style="min-width: 200px">
               <q-item clickable @click="renameChat"><q-item-section avatar><q-icon name="edit" /></q-item-section><q-item-section>Rename</q-item-section></q-item>
-              <q-item clickable @click="fork"><q-item-section avatar><q-icon name="call_split" /></q-item-section><q-item-section>Fork chat</q-item-section></q-item>
-              <q-item clickable @click="showInfo = true"><q-item-section avatar><q-icon name="info" /></q-item-section><q-item-section>Session info</q-item-section></q-item>
+              <q-item clickable @click="fork"><q-item-section avatar><q-icon name="call_split" /></q-item-section><q-item-section>Duplicate chat</q-item-section></q-item>
+              <q-item clickable @click="showInfo = true"><q-item-section avatar><q-icon name="info" /></q-item-section><q-item-section>Details</q-item-section></q-item>
               <q-separator />
               <q-item clickable class="text-negative" @click="remove(false)"><q-item-section avatar><q-icon name="delete" /></q-item-section><q-item-section>Delete chat</q-item-section></q-item>
             </q-list>
           </q-menu>
         </q-btn>
-      </div>
+      </teleport>
 
-      <task-card v-if="task" :task="task" @diff="showDiff = true" />
-      <watch-card v-else-if="WATCH[chat.kind] && state.watchers[chat.kind]?.chatId === chat.id" :wkey="chat.kind" compact />
+      <div class="ah-chat-body"><div class="ah-chat-main column no-wrap">
+      <task-card v-if="task && !wide" :task="task" @diff="showDiff = true" />
+      <watch-card v-else-if="!task && WATCH[chat.kind] && state.watchers[chat.kind]?.chatId === chat.id" :wkey="chat.kind" compact />
       <div v-else-if="chat.kind === 'brain' && board" class="ah-toolbar row items-center no-wrap q-px-md q-py-xs q-gutter-x-sm text-caption">
         <span class="ah-pill is-info">Now</span>
         <div class="col ellipsis">{{ board.now || 'nothing yet' }}<span v-if="board.next?.length" class="text-muted"> · Next: {{ board.next.join(', ') }}</span></div>
-        <q-btn flat dense no-caps size="sm" icon="inbox" label="Needs you" @click="go('#/needs')" />
+        <q-btn flat dense no-caps size="sm" icon="inbox" label="Inbox" @click="go('#/needs')" />
       </div>
 
       <div ref="scroller" class="col scroll q-pa-md ah-chat-scroll" @scroll="onScroll">
@@ -43,7 +47,7 @@
             <q-skeleton v-for="n in 4" :key="n" type="rect" height="48px" animation="wave" class="rounded-borders" />
           </template>
           <div v-else-if="!items.length && !streaming" class="column items-center text-muted text-center q-pa-xl">
-            <div class="ah-icon-chip q-mb-md" style="width: 56px; height: 56px; border-radius: 18px"><q-icon :name="WATCH[chat.kind]?.icon || 'smart_toy'" size="28px" /></div>
+            <div class="ah-icon-chip q-mb-md" style="width: 56px; height: 56px; border-radius: 18px"><q-icon :name="WATCH[chat.kind]?.icon || 'chat_bubble_outline'" size="28px" /></div>
             <div class="text-body1 text-weight-medium">{{ WATCH[chat.kind]?.empty[0] || 'Start the conversation' }}</div>
             <div class="text-caption">{{ WATCH[chat.kind]?.empty[1] || 'Send a message to get going.' }}</div>
           </div>
@@ -55,7 +59,7 @@
         </div>
       </div>
 
-      <div class="ah-composer q-px-sm q-pt-sm ah-safe-bottom">
+      <div class="ah-composer q-px-md q-pt-sm ah-safe-bottom">
         <div v-if="images.length || uploads.length" class="row items-center q-gutter-xs q-mb-xs" style="max-width: 820px; margin: 0 auto">
           <div v-for="(img, i) in images" :key="i" class="relative-position">
             <img :src="img.preview" alt="Attached image" style="width: 56px; height: 56px; object-fit: cover; border-radius: 12px">
@@ -63,10 +67,10 @@
           </div>
           <q-chip v-for="(f, i) in uploads" :key="`f${i}`" removable dense icon="description" :label="`${f.name} · ${fileSize(f.size)}`" style="max-width: 260px" :aria-label="`Attached file ${f.name}`" @remove="uploads.splice(i, 1)" />
         </div>
-        <div class="row items-end no-wrap q-gutter-x-sm" style="max-width: 820px; margin: 0 auto">
-          <div class="ah-composer-box col row items-end no-wrap">
+        <div class="ah-composer-box row items-end no-wrap q-gutter-x-sm" style="max-width: 820px; margin: 0 auto">
+          <div class="col row items-end no-wrap">
             <q-btn flat round dense icon="attach_file" class="text-muted q-mb-xs" aria-label="Attach photos or files" @click="fileInput.click()" />
-            <q-input v-model="text" type="textarea" autogrow dense borderless class="col" :placeholder="task ? 'Ask the builder, or type: commit and push · post the reply' : WATCH[chat.kind]?.placeholder || 'Message'" :input-style="{ maxHeight: '30vh', padding: '8px 4px' }" enterkeyhint="send" v-on="enter" />
+            <q-input v-model="text" type="textarea" autogrow dense borderless class="col" :placeholder="task?.kind === 'ask' ? (task.result?.reply && !task.ask.replySentAt && (task.ask.space || task.ask.jira) ? 'Ask for a change, or type: send it' : 'Ask a follow-up') : task ? 'Ask for a change, or type: commit and push' : WATCH[chat.kind]?.placeholder || 'Message'" :input-style="{ maxHeight: '30vh', padding: '8px 4px' }" enterkeyhint="send" v-on="enter" />
             <q-btn v-if="SR" flat round dense :icon="listening ? 'mic' : 'mic_none'" :class="listening ? 'text-negative' : 'text-muted'" class="q-mb-xs" aria-label="Dictate" @click="dictate" />
           </div>
           <q-btn v-if="chat.status === 'running' || chat.status === 'waiting'" round unelevated color="negative" icon="stop" aria-label="Stop" class="q-mb-xs" @click="stop" />
@@ -74,15 +78,17 @@
         </div>
         <input ref="fileInput" type="file" multiple hidden @change="addFiles">
       </div>
+      </div>
+      <task-card v-if="task && wide && panel" :key="task.id" side :task="task" @diff="showDiff = true" /></div>
 
       <diff-dialog v-model="showDiff" :chat-id="chat.id" />
 
       <q-dialog v-model="showInfo">
         <q-card style="width: 100%; max-width: 480px">
-          <q-card-section class="text-subtitle1">Session info</q-card-section>
+          <q-card-section class="text-subtitle1">Details</q-card-section>
           <q-card-section class="q-pt-none text-body2 column q-gutter-y-xs">
             <div><b>Folder:</b> <span style="word-break: break-all">{{ chat.cwd }}</span></div>
-            <div><b>Worktree:</b> {{ chat.worktree ? (chat.ownsWorktree ? 'yes (owned by this chat)' : 'yes (shared with the chat it was forked from)') : 'no — main checkout' }}</div>
+            <div><b>Works in:</b> {{ chat.worktree ? 'a separate copy of the code' : 'your main copy of the code' }}</div>
             <div><b>Auth:</b> {{ chat.apiKeySource || 'not started yet' }}</div>
             <div><b>Cost:</b> ${{ (chat.costUsd || 0).toFixed(2) }}</div>
             <div class="row items-center no-wrap"><b class="col">MCP servers:</b><q-btn v-close-popup flat dense no-caps size="sm" color="primary" label="All sessions" @click="go('#/mcp')" /></div>
@@ -143,6 +149,10 @@ const sending = ref(false)
 const loading = ref(!state.items[props.chatId])
 const listening = ref(false)
 const showDiff = ref(false)
+// a wide window has room for the task beside the conversation; hiding it is remembered
+const wide = computed(() => $q.screen.width >= 1240)
+const panel = ref(localStorage.getItem('ah-panel') !== 'off')
+function togglePanel () { panel.value = !panel.value; localStorage.setItem('ah-panel', panel.value ? 'on' : 'off') }
 const showInfo = ref(false)
 const mcpLive = ref(false)
 const reconnecting = ref('')
@@ -168,7 +178,7 @@ watch(() => [items.value.length, streaming.value.length, approvals.value.length]
 
 const patch = body => api(`/api/chats/${props.chatId}`, { method: 'PATCH', body }).catch(fail)
 
-// Session info shows the live MCP state (the stored list is only refreshed at start and after each turn)
+// Details shows the live MCP state (the stored list is only refreshed at start and after each turn)
 watch(showInfo, async open => {
   if (!open) return
   try { mcpLive.value = (await api(`/api/chats/${props.chatId}/mcp`)).running } catch (e) { fail(e) }

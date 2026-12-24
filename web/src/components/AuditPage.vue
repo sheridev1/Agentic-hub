@@ -1,12 +1,13 @@
 <template>
   <q-page class="ah-page" style="max-width: 960px">
+    <div class="ah-page-head"><div><h1>Activity log</h1><p>Every step the assistant took, newest first.</p></div></div>
     <q-skeleton v-if="!rows" type="rect" height="200px" animation="wave" />
     <q-list v-else separator class="ah-card" style="overflow: hidden">
       <q-item v-for="(r, i) in rows" :key="i" dense>
         <q-item-section>
           <q-item-label class="row items-center q-gutter-x-sm">
             <span class="text-weight-medium">{{ prettyTool(r.tool) }}</span>
-            <q-badge v-if="r.decision" :color="color[r.decision] || 'grey'">{{ r.decision }}</q-badge>
+            <span v-if="r.decision" class="ah-pill is-small" :class="tone[r.decision]">{{ word[r.decision] || r.decision }}</span>
           </q-item-label>
           <q-item-label caption lines="2" style="font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all">{{ r.input }}</q-item-label>
           <q-item-label caption>
@@ -28,6 +29,7 @@ import { api, chatById, prettyTool } from '../store.js'
 
 const $q = useQuasar()
 const rows = ref(null)
-const color = { blocked: 'negative', deny: 'negative', 'ask-rule': 'orange', allow: 'positive', always: 'positive' }
+const tone = { blocked: 'is-error', deny: 'is-error', 'ask-rule': 'is-warn', allow: 'is-live', always: 'is-live' }
+const word = { blocked: 'Blocked', deny: 'Denied', 'ask-rule': 'Needed your OK', allow: 'Allowed', always: 'Always allowed', read: 'Read only', auto: 'Automatic', 'user-send': 'Sent by you' }
 api('/api/audit').then(r => { rows.value = r }, e => { rows.value = []; $q.notify({ type: 'negative', message: e.message }) })
 </script>

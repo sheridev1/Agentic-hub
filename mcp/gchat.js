@@ -123,11 +123,35 @@ export async function replyTo (space, thread, text) {
 }
 
 // The messages around one: its thread in a space, or the last messages of a DM; oldest first, one line each
+// What a message says, whatever it is made of. A Meet link, a call, a forwarded message, a file or a card comes with an
+// empty text: the content sits in other fields, and reading only the text lost it. '' when there is really nothing.
+const LINKS = { CALENDAR_EVENT: 'a calendar invite', DRIVE_FILE: 'a Drive file', CHAT_SPACE: 'a link to a Chat conversation' }
+export function messageSays (m) {
+  const said = (m.text || m.formattedText || '').trim()
+  const out = said ? [said] : []
+  const q = m.quotedMessageMetadata
+  const quoted = (q?.quotedMessageSnapshot?.text || q?.quotedMessageSnapshot?.formattedText || '').trim()
+  if (quoted) out.push(q.quoteType === 'FORWARD' ? `(forwarded a message from ${q.quotedMessageSnapshot.sender || q.forwardedMetadata?.spaceDisplayName || 'another chat'}) "${quoted}"` : `(in reply to ${q.quotedMessageSnapshot.sender || 'an earlier message'}: "${quoted.slice(0, 300)}")`)
+  for (const a of m.annotations || []) {
+    const r = a.richLinkMetadata
+    if (!r?.uri || said.includes(r.uri)) continue
+    const meet = r.meetSpaceLinkData
+    const what = meet?.type === 'HUDDLE' ? `called in Chat${meet.huddleStatus === 'MISSED' ? ', missed' : meet.huddleStatus === 'ENDED' ? ', the call has ended' : ''}` : r.richLinkType === 'MEET_SPACE' ? 'sent a Google Meet meeting link' : `sent ${LINKS[r.richLinkType] || 'a link'}`
+    out.push(`(${what}) ${r.uri}`)
+  }
+  const files = (m.attachment || []).map(a => a.contentName).filter(Boolean)
+  if (m.attachment?.length) out.push(`(sent ${files.length ? files.join(', ') : 'an attachment'})`)
+  if (m.attachedGifs?.length) out.push('(sent a GIF)')
+  const card = m.cardsV2?.[0]?.card?.header
+  if (m.cardsV2?.length) out.push(`(sent a card${card?.title ? `: ${[card.title, card.subtitle].filter(Boolean).join(', ')}` : ''})`)
+  return out.join('\n')
+}
+
 export async function threadText (space, thread, limit = 30) {
   const q = new URLSearchParams({ pageSize: String(limit), orderBy: 'createTime desc' })
   const list = filter => google(`https://chat.googleapis.com/v1/${space}/messages?${new URLSearchParams({ ...Object.fromEntries(q), ...(filter ? { filter } : {}) })}`)
   const res = thread ? await list(`thread.name = ${thread}`).catch(() => list('')) : await list('')
-  return (res.messages || []).reverse().map(m => `${m.sender?.displayName || m.sender?.name || 'someone'} · ${String(m.createTime || '').slice(0, 16).replace('T', ' ')}: ${(m.text || m.formattedText || '(no text)').trim()}`).join('\n')
+  return (res.messages || []).reverse().map(m => `${m.sender?.displayName || m.sender?.name || 'someone'} · ${String(m.createTime || '').slice(0, 16).replace('T', ' ')}: ${messageSays(m) || '(no text)'}`).join('\n')
 }
 
 function serve () {

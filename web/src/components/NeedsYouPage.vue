@@ -1,14 +1,42 @@
 <template>
-  <q-page class="ah-page" style="max-width: 880px">
-    <div class="ah-page-head">
-      <div class="text-h6 text-weight-bold">Needs you</div>
-      <div class="text-body2 text-muted">Nothing here goes out until you tap Send or Post. Each one posts exactly the text shown, to exactly that place.</div>
+  <q-page class="ah-page" :style="{ maxWidth: tab === 'other' ? '880px' : '1180px' }">
+    <div class="ah-page-head"><div>
+      <h1>Inbox</h1>
+      <p>Everything waiting for your decision. Nothing is sent until you press Send.</p></div>
+      <q-btn v-if="clearable.length" flat dense no-caps class="ah-btn-quiet q-px-sm" icon="clear_all" label="Clear all" :loading="busy === 'clear'" @click="clearAll" />
     </div>
 
-    <div v-if="!total" class="column items-center text-muted q-pa-xl text-center">
-      <q-icon name="task_alt" size="44px" class="q-mb-sm" style="opacity: 0.5" />
-      Nothing waiting for you.
+    <div v-if="hasOther || tab === 'other'" class="ah-tabs q-mb-lg" role="tablist" aria-label="Inbox">
+      <button type="button" role="tab" :aria-selected="tab === 'replies'" :class="{ 'is-on': tab === 'replies' }" @click="go('#/needs')">Replies <span>{{ replies.length }}</span></button>
+      <button type="button" role="tab" :aria-selected="tab === 'other'" :class="{ 'is-on': tab === 'other' }" @click="go('#/needs/other')">Other approvals <span>{{ total - replies.length }}</span></button>
     </div>
+
+    <template v-if="tab === 'replies'">
+      <div v-if="!replies.length" class="ah-card ah-empty"><b>You're up to date</b>When someone messages you, a drafted reply appears here for you to check and send.</div>
+      <div v-else class="ah-mail ah-card">
+        <div v-if="!mobile || !picked1" class="ah-mail-list" role="list">
+          <div v-for="{ t, more } in people" :key="t.id" role="listitem">
+            <button type="button" :class="{ 'is-on': current?.t.id === t.id }" :aria-current="current?.t.id === t.id || undefined" @click="go(`#/needs/${t.id}`)">
+              <span class="ah-avatar" :style="tint(t.ask.from)" aria-hidden="true">{{ initials(t.ask.from) }}</span>
+              <span class="ah-mail-text">
+                <span class="ah-mail-top"><b>{{ t.ask.from }}</b><span v-if="more.length" class="ah-chip">{{ more.length + 1 }}</span><span>{{ ago(Date.parse(t.ask.lastAt || t.ask.at) || t.createdAt, true) }}</span></span>
+                <span class="ah-mail-snip">{{ plain(t.ask.text) }}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+        <div v-if="current && (!mobile || picked1)" class="ah-mail-pane">
+          <q-btn v-if="mobile" flat dense no-caps class="ah-ghost q-mb-sm" icon="arrow_back" label="All messages" @click="go('#/needs')" />
+          <reply-card :key="current.t.id" :task="current.t" />
+          <details v-if="current.more.length" class="ah-more q-mt-xl">
+            <summary>{{ current.more.length }} earlier message{{ current.more.length === 1 ? '' : 's' }} from {{ current.t.ask.from }}</summary>
+            <reply-card v-for="x in current.more" :key="x.id" :task="x" class="ah-earlier" />
+          </details>
+        </div>
+      </div>
+    </template>
+    <template v-else>
+    <div v-if="!hasOther" class="ah-card ah-empty"><b>Nothing else needs you</b>Drafts and plans to approve appear here.</div>
 
     <!-- PPL sign-in: PPL emails a code, you type it here -->
     <template v-if="b.ppl?.enabled && b.ppl.ok === false">
@@ -59,7 +87,7 @@
     </template>
 
     <template v-if="questions.length">
-      <div class="ah-section-title">Builders asking</div>
+      <div class="ah-section-title">Questions about your work</div>
       <div class="column q-gutter-y-sm q-mb-lg">
         <div v-for="t in questions" :key="t.id" class="ah-card q-pa-md column q-gutter-y-sm">
           <div class="row items-center q-gutter-x-sm no-wrap">
@@ -69,8 +97,8 @@
           </div>
           <div class="text-body2 ah-clamp-q">{{ t.result?.question || t.result?.summary }}</div>
           <div class="row items-center q-gutter-sm">
-            <q-btn unelevated rounded no-caps color="primary" label="Answer in the Brain chat" @click="go(`#/chat/${d.brainChatId}`)" />
-            <q-btn v-if="t.chatId" flat dense no-caps class="ah-ghost" label="See the builder" @click="go(`#/chat/${t.chatId}`)" />
+            <q-btn unelevated rounded no-caps color="primary" label="Answer" @click="go(`#/chat/${d.brainChatId}`)" />
+            <q-btn v-if="t.chatId" flat dense no-caps class="ah-ghost" label="See the work" @click="go(`#/chat/${t.chatId}`)" />
             <q-space />
             <q-btn flat dense no-caps color="negative" icon="close" label="Drop" @click="drop(t)" />
           </div>
@@ -93,7 +121,7 @@
           <div v-else class="ah-draft">{{ x.text }}</div>
           <div v-if="x.type === 'git-commit-push'" class="text-caption text-muted" style="overflow-wrap: anywhere">Files: {{ x.target.files.join(', ') }}<br>In: {{ x.target.path }}</div>
           <div class="text-caption text-muted">Why: {{ x.why }}</div>
-          <div v-if="x.type === 'jira-worklog' && !b.jiraToken" class="ah-alert is-warn">To log time as you, add JIRA_API_TOKEN to .env (README → One Brain). Until then, copy it.</div>
+          <div v-if="x.type === 'jira-worklog' && !b.jiraToken" class="ah-alert is-warn">Jira is not connected, so time can't be logged for you yet. Copy it for now.</div>
           <div v-if="x.error" class="ah-alert is-error">Last try failed: {{ x.error }}</div>
           <div class="row q-gutter-sm items-center">
             <template v-if="x.type === 'note'">
@@ -132,7 +160,7 @@
 
     <!-- worktree clean-up -->
     <template v-if="cleanup.length">
-      <div class="ah-section-title">Clean up worktrees</div>
+      <div class="ah-section-title">Clean up old work folders</div>
       <div class="ah-card q-pa-md column q-gutter-y-sm q-mb-lg">
         <div class="text-body2 text-muted">These hold nothing of yours: no changed or new files, no unpushed commits. Removing one deletes its folder only; branches stay.</div>
         <div class="ah-scrollbox column no-wrap q-gutter-y-xs" style="max-height: 320px">
@@ -146,13 +174,15 @@
         <q-btn unelevated rounded no-caps color="primary" icon="delete_sweep" class="self-start" :disable="!toRemove.length" :loading="busy === 'cleanup'" :label="`Remove ${toRemove.length} worktree${toRemove.length === 1 ? '' : 's'}`" @click="removeWorktrees" />
       </div>
     </template>
+    </template>
   </q-page>
 </template>
 
 <script setup>
 import { useQuasar } from 'quasar'
 import { computed, ref, watch } from 'vue'
-import { api, askReason, go, state } from '../store.js'
+import { ago, api, askReason, go, plain, repliesToSend, state, tint } from '../store.js'
+import ReplyCard from './ReplyCard.vue'
 
 const $q = useQuasar()
 const busy = ref('')
@@ -164,7 +194,28 @@ const drafts = computed(() => (d.value?.drafts || []).filter(x => ['waiting', 's
 const proposed = computed(() => (d.value?.tasks || []).filter(t => ['proposed', 'proposed-later'].includes(t.status)))
 const questions = computed(() => (d.value?.tasks || []).filter(t => ['question', 'blocked'].includes(t.status)))
 const cleanup = computed(() => d.value?.cleanup || [])
-const total = computed(() => drafts.value.length + proposed.value.length + questions.value.length + cleanup.value.length + (d.value?.plan?.standup ? 1 : 0) + (b.value.ppl?.ok === false ? 1 : 0))
+const replies = computed(repliesToSend)
+const total = computed(() => replies.value.length + drafts.value.length + proposed.value.length + questions.value.length + cleanup.value.length + (d.value?.plan?.standup ? 1 : 0) + (b.value.ppl?.ok === false ? 1 : 0))
+
+const hasOther = computed(() => total.value > replies.value.length)
+const tab = computed(() => state.route.id === 'other' || (!replies.value.length && hasOther.value && !state.route.id) ? 'other' : 'replies')
+const mobile = computed(() => $q.screen.lt.md)
+// one line per person and conversation, newest first, their earlier unanswered messages with it
+const people = computed(() => {
+  const by = new Map()
+  for (const t of replies.value) {
+    const key = t.ask.jira ? t.id : `${t.ask.from}|${t.ask.space}`
+    by.has(key) ? by.get(key).more.push(t) : by.set(key, { t, more: [] })
+  }
+  return [...by.values()]
+})
+const has = (p, id) => p.t.id === id || p.more.some(x => x.id === id)
+const picked1 = computed(() => people.value.find(p => has(p, state.route.id)))
+// after one is sent, the one that took its place in the list opens
+const place = ref(0)
+watch(() => people.value.findIndex(p => has(p, state.route.id)), i => { if (i >= 0) place.value = i })
+const current = computed(() => picked1.value || people.value[Math.min(place.value, people.value.length - 1)])
+const initials = n => n.split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()
 
 // PPL sign-in
 const pplEmail = ref(state.brain?.ppl?.email || '')
@@ -294,6 +345,28 @@ const drop = t => askReason($q, { title: 'Drop this task?', message: t.title, ok
   reason => post(`/api/brain/tasks/${t.id}/drop`, { reason }).catch(fail))
 const goPicked = () => post('/api/brain/go', { taskIds: picked.value }).then(() => $q.notify({ type: 'positive', message: 'Plan approved: each item is now a task chat' }), fail)
 
+// everything on the open tab at once; nothing is sent to anyone
+const clearable = computed(() => tab.value === 'replies' ? replies.value : [...drafts.value.filter(x => x.status === 'waiting'), ...proposed.value, ...questions.value])
+function clearAll () {
+  const isReplies = tab.value === 'replies'
+  const list = [...clearable.value]
+  const n = list.length
+  $q.dialog({
+    title: isReplies ? `Clear ${n} message${n === 1 ? '' : 's'}?` : `Clear ${n} item${n === 1 ? '' : 's'}?`,
+    message: isReplies ? 'Nothing is sent to anyone. The drafted replies are set aside, and you can still find them under Work, Done.' : 'The drafts are discarded and the suggested tasks are dropped. Nothing is sent or posted.',
+    cancel: { flat: true, noCaps: true, label: 'Cancel' },
+    ok: { unelevated: true, noCaps: true, color: 'negative', label: 'Clear all' }
+  }).onOk(async () => {
+    busy.value = 'clear'
+    try {
+      let left = 0
+      if (isReplies) left = (await api('/api/tasks/clear-replies', { method: 'POST', body: { ids: list.map(t => t.id) } })).left
+      else for (const x of list) await post(`/api/brain/${drafts.value.some(d => d.id === x.id) ? `drafts/${x.id}/discard` : `tasks/${x.id}/drop`}`).catch(() => { left++ })
+      $q.notify({ type: left ? 'warning' : 'positive', message: left ? `Cleared ${n - left}. ${left} could not be cleared because they are still being worked on.` : 'All cleared. Nothing was sent.' })
+    } catch (e) { fail(e) } finally { busy.value = '' }
+  })
+}
+
 function removeWorktrees () {
   $q.dialog({
     title: `Remove ${toRemove.value.length} worktree${toRemove.value.length === 1 ? '' : 's'}?`,
@@ -316,8 +389,28 @@ async function copy (t) {
 
 <style scoped>
 .ah-draft { white-space: pre-wrap; background: var(--ah-surface); border-radius: 10px; padding: 10px 12px; font-size: 14px; max-height: 40vh; overflow: auto; word-break: break-word; }
-.ah-clean { align-items: flex-start; padding: 6px 4px; border-radius: 8px; }
+.ah-clean { max-width: 100%; flex-wrap: nowrap; overflow-wrap: anywhere; align-items: flex-start; padding: 6px 4px; border-radius: 8px; }
 .ah-clamp-q { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ah-chip { font-size: 11px; font-weight: 500; color: var(--ah-muted); background: var(--ah-surface); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 .ah-clean:hover { background: var(--ah-surface); }
+.ah-clean :deep(.q-checkbox__label), .ah-clean .column { min-width: 0; }
+.ah-clean .column > * { max-width: 100%; }
+.ah-mail { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+.ah-mail-list button { display: flex; gap: 12px; align-items: center; width: 100%; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--ah-border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ah-mail-list button:hover { background: var(--ah-surface); }
+.ah-mail-list button.is-on { background: var(--ah-accent-soft); }
+.ah-mail-list button:focus-visible { outline: 2px solid var(--ah-link); outline-offset: -2px; }
+.ah-mail-list .ah-avatar { flex: none; font-size: 13px; }
+.ah-mail-text { flex: 1; min-width: 0; }
+.ah-mail-top { display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
+.ah-mail-top b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ah-mail-top span { flex: none; font-size: 12px; color: var(--ah-muted); }
+.ah-mail-snip { display: block; margin-top: 2px; font-size: 13px; color: var(--ah-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ah-earlier + .ah-earlier { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--ah-border); }
+.ah-mail-pane { padding: 16px; min-width: 0; }
+@media (min-width: 1024px) {
+  .ah-mail { grid-template-columns: 340px minmax(0, 1fr); height: calc(100dvh - 238px); min-height: 340px; }
+  .ah-mail-list { overflow-y: auto; overscroll-behavior: contain; border-right: 1px solid var(--ah-border); }
+  .ah-mail-pane { overflow-y: auto; padding: 24px 28px; }
+}
 </style>

@@ -13,6 +13,14 @@
     </div>
   </div>
 
+  <!-- written by Agent Hub, not the user: one quiet line, the text on demand -->
+  <details v-else-if="item.kind === 'user' && item.auto" class="ah-auto">
+    <summary><q-icon name="smart_toy" size="16px" /><span>{{ item.auto }}</span><span v-if="item.ts">· {{ time(item.ts) }}</span><q-icon name="expand_more" size="18px" class="ah-auto-more" /></summary>
+    <div class="ah-auto-text">{{ item.text }}</div>
+  </details>
+
+  <div v-else-if="item.kind === 'stopped'" class="row justify-center"><div class="ah-system">Stopped here</div></div>
+
   <div v-else-if="item.kind === 'user'" class="row justify-end">
     <div class="ah-bubble ah-bubble-me">
       <div style="white-space: pre-wrap"><q-icon v-if="item.images" name="image" class="q-mr-xs" />{{ shownText }}</div>
@@ -22,8 +30,8 @@
     </div>
   </div>
 
-  <div v-else-if="item.kind === 'text' || item.kind === 'typing'" class="row no-wrap items-end q-gutter-x-sm">
-    <q-avatar size="30px" class="ah-icon-chip" style="width: 30px; height: 30px; border-radius: 50%" icon="smart_toy" font-size="17px" />
+  <div v-else-if="item.kind === 'text' || item.kind === 'typing'" class="row no-wrap items-start q-gutter-x-sm">
+    <img src="/icon.svg" alt="" width="28" height="28" style="flex: none">
     <div class="ah-bubble ah-bubble-agent">
       <div v-if="item.kind === 'typing' && !item.text" class="ah-dots" aria-label="Agent is typing"><span /><span /><span /></div>
       <div v-else class="ah-md" v-html="html" />
@@ -39,7 +47,7 @@
         </q-item-section>
         <q-item-section>
           <q-item-label caption lines="1">
-            {{ running ? `Working: ${lastTool.summary}` : `${item.items.filter(i => i.kind === 'tool').length} steps · ${toolNames}` }}
+            {{ running ? `Working: ${lastTool.summary}` : `${tools.length} step${tools.length === 1 ? '' : 's'} taken${failed ? ', some with errors' : ''}` }}
           </q-item-label>
         </q-item-section>
       </template>
@@ -69,7 +77,7 @@
   <div v-else-if="item.kind === 'result'" class="row justify-center">
     <div class="ah-system" :class="item.ok ? '' : 'text-negative'">
       <q-icon :name="item.ok ? 'task_alt' : 'report'" :color="item.ok ? 'positive' : 'negative'" class="q-mr-xs" />
-      {{ item.ok ? 'Done' : 'Ended' }}<template v-if="item.ms"> · {{ Math.round(item.ms / 1000) }}s</template><template v-if="item.cost"> · ${{ item.cost.toFixed(2) }} session</template>
+      {{ item.ok ? 'Finished' : 'Stopped' }}<template v-if="item.ms"> · {{ Math.round(item.ms / 1000) }}s</template><template v-if="item.cost"> · ${{ item.cost.toFixed(2) }} session</template>
       <div v-if="!item.ok && item.text" style="white-space: pre-wrap">{{ item.text }}</div>
     </div>
   </div>
@@ -105,8 +113,17 @@ const tools = computed(() => (props.item.items || []).filter(i => i.kind === 'to
 const lastTool = computed(() => tools.value.at(-1) || {})
 const running = computed(() => props.active && tools.value.some(t => t.result === undefined))
 const failed = computed(() => tools.value.some(t => t.isError))
-const toolNames = computed(() => [...new Set(tools.value.map(t => prettyTool(t.name)))].slice(0, 3).join(', '))
 
 const inputText = i => typeof i?.command === 'string' ? `$ ${i.command}` : JSON.stringify(i || {}, null, 2)
 const time = ts => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 </script>
+
+<style scoped>
+.ah-auto { font-size: 13px; color: var(--ah-muted); }
+.ah-auto summary { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; cursor: pointer; list-style: none; }
+.ah-auto summary::-webkit-details-marker { display: none; }
+.ah-auto summary:hover { color: var(--ah-ink); }
+.ah-auto summary:focus-visible { outline: 2px solid var(--ah-link); outline-offset: 2px; border-radius: 8px; }
+.ah-auto[open] .ah-auto-more { transform: rotate(180deg); }
+.ah-auto-text { margin-top: 4px; padding: 12px 16px; max-height: 50vh; overflow: auto; border-radius: var(--ah-radius); background: var(--ah-surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

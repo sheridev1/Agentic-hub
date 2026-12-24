@@ -49,7 +49,7 @@ export const config = {
     eventDelaySeconds: 90,
     ...raw.brain,
     previewChecks: { enabled: true, maxPerDay: 4, ...raw.brain?.previewChecks },
-    models: { brain: 'claude-opus-5-5', builder: 'claude-opus-5-5', verifier: 'claude-sonnet-5-5', checker: 'claude-sonnet-5-5', reader: 'claude-haiku-5-5', qa: 'claude-opus-5-5', learner: 'claude-opus-5-5', ...raw.brain?.models }
+    models: { brain: 'claude-opus-5-6', builder: 'claude-opus-5-6', verifier: 'claude-sonnet-5-5', checker: 'claude-sonnet-5-5', reader: 'claude-haiku-5-5', qa: 'claude-opus-5-6', learner: 'claude-opus-5-6', ...raw.brain?.models }
   },
   pipelineWatch: { repo: raw.repos[0]?.name, intervalMinutes: 3, roles: ['author'], model: raw.defaults?.model, autoResume: true, previewUrl: '', ticketPattern: '[a-zA-Z][a-zA-Z0-9]*-[0-9]+', stuckMinutes: 45, ...raw.pipelineWatch }
 }
