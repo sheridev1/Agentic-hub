@@ -21,6 +21,7 @@ import { config, dataDir, root } from './config.js'
 import * as attach from './files.js'
 import * as score from './scorecard.js'
 import * as poster from './poster.js'
+import { isCheckable, runChecks } from './quickcheck.js'
 import * as mentions from './mentions.js'
 import * as triage from './triage.js'
 import * as existing from './existing.js'
@@ -43,6 +44,7 @@ const cfg = {
   assigned: false, // every ticket newly assigned to the user starts by itself, labelled or not (on for the demo)
   jiraEveryMinutes: 5,
   maxRounds: 3,
+  checksFirst: true, // code-review starts only after lint and the related tests passed on this code (quickChecks)
   recheck: { files: 3, lines: 40 }, // a change up to this size since the last code-review (or QA) needs a quick check, not the whole round again
   prReviewers: [],
   notifyCostUsd: 20, // a phone notification when a task's cost passes this (a warning, not a cap)
@@ -150,6 +152,7 @@ function phaseOf (tool, input = {}) {
   if (/^(Agent|Task)$/.test(tool) && /^qa$/i.test(input.subagent_type || '')) return 'QA'
   if (/^(Agent|Task)$/.test(tool) && /^fams-(backend|frontend)-expert$/.test(input.subagent_type || '')) return `${/backend/.test(input.subagent_type) ? 'Backend' : 'Frontend'} expert working`
   if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) return 'Changing code'
+  if (tool === 'mcp__tasks__quick_checks') return 'Lint and tests'
   if (/^mcp__(postgres|staging)/.test(tool) || /^mcp__(tasks|brain)__db_query$/.test(tool)) return 'Querying the database'
   if (/^mcp__(playwright|claude-in-chrome)__/.test(tool)) return 'Checking in the browser'
   if (tool === 'Bash' && /\b(jest|vitest|npm\s+(run\s+)?test|eslint|prettier|lint)\b/.test(input.command || '')) return 'Running tests and lint'
@@ -237,7 +240,7 @@ Rules:
 - Before each phase (reading code, writing code, querying the database), check the available skills and invoke every one that fits (fams-frontend, fams-framework, fams-database and the rest), and follow it. Search inside the folder you need, not the whole repo, and keep tool output short (tail, grep).
 - The repo's experts (Agent tool): fams-backend-expert (src/modules APIs, libs, jobs, SQL, migrations) and fams-frontend-expert (Vue, Quasar, stores, styling). Each edits only its own layer and loads the repo's skills itself. Use them when a task needs real work in both layers, or is large in one: settle the API contract first, then give each one scoped brief (the files, the contract, the acceptance criteria), both in one message so they work at the same time, and wait for both. Read their diff yourself before code-review: you answer for it. A small fix, or one in a few files, you do yourself: an expert starts from nothing and costs more. They never commit. The qa agent below stays the one that verifies; do not run fams-qa-expert as well.
 - The repo's security-reviewer (Agent tool) only reads and reports. Run it when check_plan names it, or when your change alters who may call an API or which organisation's rows a query returns, on those files only. Not for any other change.
-- Before you report a code change as ready, both of these must have run, in this order. Before you start either one, call check_plan and do exactly what it says: after the first round, a small change needs only a quick check (lint, the tests that cover it), a bigger one only the part that changed. Never repeat a whole round by habit: it is the biggest cost of a task. Collect all the findings of a round and fix them together, not one at a time. Agent Hub checks this, and Commit & push stays off until it is met:
+- Before you report a code change as ready, both of these must have run, in this order. Before you start either one, call check_plan and do exactly what it says: after the first round, a small change needs only a quick check (lint, the tests that cover it), a bigger one only the part that changed. Never repeat a whole round by habit: it is the biggest cost of a task. Collect all the findings of a round and fix them together, not one at a time. Agent Hub checks this, and Commit & push stays off until it is met. Before code-review, call quick_checks: Agent Hub runs lint and the tests that cover your changed files and gives you the review lessons; code-review is refused until it has passed on this code. So write the tests for your change first, and fix simple mistakes there, not after a review:
   1. The code-review skill (Skill code-review with the args check_plan gives) on your uncommitted diff, also checked against the review lessons for the files you changed: run node "${path.join(root, 'scripts', 'lessons.mjs').split(path.sep).join('/')}" --diff . and pass what it prints to the review (a repeat of any lesson is a finding). The lessons go with every code-review run. In report_result, list in review.lessons the ids of the lessons the review caught as repeated. Fix every "must fix" and "could break" finding, then ask check_plan what that fix needs. Do not change code for a "check intent" finding or a design question: put it to the user (a your-call point, or status question). A suggestion to add a test is not a reason for another round: add the test if it is cheap, without running code-review again for a test-only change.
   2. The qa agent (Agent tool, subagent_type "qa"), once, at the end, after code-review is clean: not after each fix. Give it a short brief: the changed files, the points or acceptance criteria, and what to check. Tell it that the dev servers on localhost:3000 and :5173 run the user's main checkout, not this worktree. For a frontend change it starts this worktree's own Vite with one command, node "${path.join(root, 'scripts', 'qa-worktree.mjs').split(path.sep).join('/')}" start <this worktree's path>, which prints the port and the Playwright route that sends the app's :5173 requests there (no route = the BEFORE pass), and stops it afterwards with the same command and stop. Its saved "Worktree A/B UI pass" memory covers the rest; it should not build its own setup. For a small frontend-only change that a unit test covers (the test fails on the old code and passes on the fix), tell it to run lint, the relevant tests and the tiers that need no browser, and to skip the browser pass; run the browser pass when the ticket is about what the screen shows or does and no test covers it. When QA fails, fix it, then follow check_plan: qa again on the failed checks only, and code-review only when the fix is big. A failure your change did not cause (the unchanged code fails the same way) is pre-existing: show the proof and do not fix it. QA that could not run (no dev server, no database) is blocked, never passed.
   Only source files in this worktree count as code changes: tests, docs and files elsewhere (scratch scripts, screenshots) do not. At most ${cfg.maxRounds} rounds of fix, review and QA. Then stop with status blocked: what still fails and what you tried.
@@ -359,6 +362,56 @@ async function recheck (t, chat) {
 // at most a small change came after it. Asked again for the very same code, it goes through: the builder may have a
 // reason (a review that broke off, a check QA could not do), and this must never leave a task stuck.
 export async function repeatWhy (chat, what) {
+  return await askedAgain(chat, what) || (what === 'review' ? await checksWhy(chat) : '')
+}
+
+// ---------- the cheap checks before a code-review ----------
+//
+// A review costs dollars and lint and tests cost nothing, so they go first: code-review is refused until quick_checks
+// passed on the code as it is. Agent Hub runs them (quickcheck.js). What cannot run here is named and does not hold it up,
+// and a test that failed before the change can be named with how the builder knows.
+
+const checkedNow = async t => {
+  if (!t.checked?.ok) return false
+  const now = await git.snapshotTree(t.worktree).catch(() => '')
+  if (!now || !t.checked.tree) return true // no snapshot to compare with: never stuck on that
+  const delta = await git.treeDelta(t.worktree, t.checked.tree, now).catch(() => [])
+  return !delta.some(d => agent.isSource(d.file) && isCheckable(d.file))
+}
+const toCheck = async t => (await git.ownChanges(t.worktree).catch(() => [])).filter(f => isCheckable(f) && fs.existsSync(path.join(t.worktree, f)))
+export async function checksWhy (chat) {
+  const t = taskOfChat(chat.id)
+  if (!cfg.checksFirst || !t?.worktree || !(await toCheck(t)).some(agent.isSource) || await checkedNow(t)) return ''
+  return `Not yet: run quick_checks first. ${!t.checked ? 'Lint and the tests of the changed files have not run on this code.' : t.checked.ok ? 'The code changed since they last passed.' : 'They failed the last time.'} It is free and takes seconds to a few minutes. Fix what it finds, then start code-review.`
+}
+export async function quickChecks (chat, { alreadyFailing = [] } = {}, run = runChecks) {
+  const t = taskOfChat(chat.id)
+  if (!t) return failed('This chat has no task any more.')
+  const files = await toCheck(t)
+  if (!files.length) return text('No code file changed, so there is nothing to check.')
+  const tree = await git.snapshotTree(t.worktree).catch(() => '')
+  const parts = await run(t.worktree, files).catch(e => [{ name: 'Checks', note: `could not run: ${e.message}` }])
+  const known = alreadyFailing.filter(k => k.name?.trim() && k.why?.trim())
+  const isKnown = f => known.some(k => `${f.file} ${f.name}`.toLowerCase().includes(k.name.trim().toLowerCase()))
+  const bad = parts.flatMap(p => (p.failed || []).filter(f => !isKnown(f)).map(f => ({ ...f, by: p.name })))
+  const passed = parts.flatMap(p => (p.failed || []).filter(isKnown))
+  const line = parts.map(p => p.note ? `${p.name}: ${p.note}` : p.name === 'Lint' ? `Lint: ${p.failed.length ? `${p.failed.length} error(s)` : 'clean'}` : `${p.name}: ${p.failed.length ? `${p.failed.length} failed` : p.total ? `${p.total} tests passed` : 'no tests cover these files'}`).join(' · ')
+  t.checked = { at: Date.now(), ok: !bad.length, tree, line, runs: (t.checked?.runs || 0) + 1, caught: (t.checked?.caught || 0) + (bad.length ? 1 : 0) }
+  log(t, `Checks before review ${bad.length ? 'found something to fix' : 'passed'}: ${line}${passed.length ? ` · ${passed.length} counted as failing before the change: ${clip(known.map(k => `${k.name} (${k.why})`).join('; '), 200)}` : ''}`)
+  changed()
+  const also = parts.filter(p => p.also).map(p => p.also)
+  if (bad.length) {
+    return failed([`Not ready for code-review. ${line}`,
+      ...bad.slice(0, 15).map(f => `- ${f.by} ${f.file} · ${f.name}: ${f.why}`), bad.length > 15 ? `- and ${bad.length - 15} more` : '',
+      'Fix these and call quick_checks again. If one failed before your change too, do not fix it: check that it does (for example on origin/develop in the user\'s main checkout, read-only), then name it in alreadyFailing with how you know.'].filter(Boolean).join('\n'))
+  }
+  const lessons = await new Promise(resolve => execFile(process.execPath, [LESSONS_CLI, '--diff', t.worktree], { windowsHide: true, timeout: 30e3, maxBuffer: 5e6 }, (e, out) => resolve(e ? '' : out.trim())))
+  if (lessons) agent.markRechecked(chat.id, { lessonsAt: Date.now() })
+  return text([`Passed. ${line}${also.length ? ` (${also.join('; ')})` : ''}`,
+    lessons ? `Now go through your diff with these review lessons and fix every repeat before you start code-review (then call quick_checks again if you changed code). Pass them on to code-review too.\n\n${lessons}` : 'Next: check_plan, then code-review.'].join('\n'))
+}
+
+async function askedAgain (chat, what) {
   const t = taskOfChat(chat.id)
   const c = agent.getChat(chat.id) || {}
   const ran = what === 'review' ? c.reviewedAt : c.qaAt
@@ -381,6 +434,7 @@ export async function checkPlan (chat) {
   const c = agent.getChat(chat.id) || {}
   const { review, qa } = await recheck(t, chat)
   const out = []
+  if ((!c.reviewedAt || review.level === 'full') && await checksWhy(chat)) out.push('quick_checks: run it first. code-review does not start before lint and the related tests pass.')
   if (!c.reviewedAt) {
     const files = (await git.changedFiles(t.worktree).catch(() => [])).filter(agent.isSource)
     const size = await git.changeSize(t.worktree, files).catch(() => null)
@@ -395,7 +449,7 @@ export async function checkPlan (chat) {
   else if (qa.level === 'full') out.push(`qa agent: run it again, only for the criteria these changes can affect${qa.files.length ? ` (${sizeOf(qa)})` : ''}; name them in its brief.`)
   else if (qa.level === 'failed') out.push('qa agent: its last run failed. Run it again on the failed checks only; name them in its brief and tell it to skip everything that passed.')
   else out.push(qa.level === 'none' ? 'qa agent: nothing to do, no source change since the last one.' : `qa agent: do NOT run it again, unless this change fixes something it failed (then only that check). Only ${sizeOf(qa)} changed since.`)
-  if ([review.level, qa.level].includes('quick')) out.push('Quick check: run lint and the tests that cover those files, then give what you ran and its result in report_result as quickCheck, with the last code-review and QA results as they were.')
+  if ([review.level, qa.level].includes('quick')) out.push('Quick check: call quick_checks (lint and the tests that cover those files), then give what you ran and its result in report_result as quickCheck, with the last code-review and QA results as they were.')
   return text(out.join('\n'))
 }
 
@@ -471,7 +525,7 @@ agent.registerKind('task', {
       tasks: createSdkMcpServer({
         name: 'tasks',
         version: '1.0.0',
-        tools: [tool('report_result', 'Hand in your result: the verdict on each point, the files to commit, the code-review and QA results, reply drafts and the commit message. It replaces your previous report.', REPORT, a => onReport(chat, a)), tool('check_plan', 'What checking your change still needs: code-review and QA in full, on part of it, or only a quick check. Free and instant: call it after a code change, before you start either one.', {}, () => checkPlan(chat)), tool('earlier_chat', 'Search what was said earlier in this task\'s chat, by the user and by you, also in sessions before this one. For when the summary you started from does not say why something was done. Give one or two words.', { words: z.string() }, a => earlierChat(chat.id, a.words)), dbQueryTool(tool, repo.path, cfg.mcp), ...jiraTools(), ...jiraWriteTools(chat)].filter(Boolean)
+        tools: [tool('report_result', 'Hand in your result: the verdict on each point, the files to commit, the code-review and QA results, reply drafts and the commit message. It replaces your previous report.', REPORT, a => onReport(chat, a)), tool('check_plan', 'What checking your change still needs: code-review and QA in full, on part of it, or only a quick check. Free and instant: call it after a code change, before you start either one.', {}, () => checkPlan(chat)), tool('quick_checks', 'Lint and the tests that cover your changed files, run by Agent Hub in this worktree, plus the review lessons for them. Free. Call it when your change is finished: code-review does not start before it has passed on the code as it is.', { alreadyFailing: z.array(z.object({ name: z.string().describe('the test or file, as quick_checks named it'), why: z.string().describe('how you know that it failed before your change') })).optional().describe('only for what failed before your change too') }, a => quickChecks(chat, a)), tool('earlier_chat', 'Search what was said earlier in this task\'s chat, by the user and by you, also in sessions before this one. For when the summary you started from does not say why something was done. Give one or two words.', { words: z.string() }, a => earlierChat(chat.id, a.words)), dbQueryTool(tool, repo.path, cfg.mcp), ...jiraTools(), ...jiraWriteTools(chat)].filter(Boolean)
       })
     }
   })

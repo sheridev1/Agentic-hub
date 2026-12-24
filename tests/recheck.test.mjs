@@ -98,9 +98,13 @@ test('a repeat of code-review or QA after a small change is refused once, then l
   assert.match(await tasks.repeatWhy(chat, 'review'), /no source file changed since/)
   fs.appendFileSync(path.join(wt, 'a.js'), 'tiny\n')
   assert.match(await tasks.repeatWhy(chat, 'review'), /only 1 line in a\.js changed since[\s\S]*quick check/)
+  const passed = () => tasks.quickChecks(chat, {}, async () => [{ name: 'Lint', total: 1, failed: [] }])
+  await passed()
   assert.equal(await tasks.repeatWhy(chat, 'review'), '', 'asked again for the same code: it runs')
   assert.match(await tasks.repeatWhy(chat, 'qa'), /qa agent already ran/)
   write('new.js', 90, 'z')
+  assert.match(await tasks.repeatWhy(chat, 'review'), /run quick_checks first/, 'a real change: the cheap checks, then the review')
+  await passed()
   assert.equal(await tasks.repeatWhy(chat, 'review'), '')
 })
 
