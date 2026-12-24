@@ -154,7 +154,7 @@ export const addComment = (key, body) => call(`/issue/${encodeURIComponent(key)}
   .then(c => ({ id: c?.id, url: `${config.jira.site}/browse/${encodeURIComponent(key)}?focusedCommentId=${c?.id || ''}` }))
 
 // Plain text → an ADF document Jira renders: paragraphs (a blank line between them), "- " bullet and "1. " numbered
-// lists, **bold**, `code`, links, and mentions: each "@<as>" of mentions [{ as, accountId, name }] becomes a real
+// lists, ``` code blocks (```sql for a language), **bold**, `code`, links, and mentions: each "@<as>" of mentions [{ as, accountId, name }] becomes a real
 // mention, which notifies that person (typed text "@Name" does not).
 export function toAdf (text, mentions = []) {
   const ms = [...mentions].filter(m => m.as && m.accountId).sort((a, b) => b.as.length - a.as.length)
@@ -185,10 +185,17 @@ export function toAdf (text, mentions = []) {
   }
   const para = lines => ({ type: 'paragraph', content: lines.flatMap((l, i) => [...(i ? [{ type: 'hardBreak' }] : []), ...inline(l)]) })
   const list = (type, items, marker) => ({ type, content: items.map(l => ({ type: 'listItem', content: [{ type: 'paragraph', content: inline(l.replace(marker, '')) }] })) })
-  const content = String(text || '').replace(/\r\n/g, '\n').trim().split(/\n\s*\n/).map(b => b.split('\n').map(l => l.trimEnd())).map(lines =>
+  const blocks = s => s.trim() ? s.trim().split(/\n\s*\n/).map(b => b.split('\n').map(l => l.trimEnd())).map(lines =>
     lines.every(l => /^\s*[-*]\s+/.test(l)) ? list('bulletList', lines, /^\s*[-*]\s+/)
       : lines.every(l => /^\s*\d+[.)]\s+/.test(l)) ? list('orderedList', lines, /^\s*\d+[.)]\s+/)
-        : para(lines))
+        : para(lines)) : []
+  // a ``` fence (``` or ```sql) is a code block, kept as written: blank lines inside it do not split it. A fence
+  // indented under a bullet counts too; its own indent is taken off every line, so the code stays aligned
+  const parts = String(text || '').replace(/\r\n/g, '\n').split(/^([^\S\n]*)```([\w+#-]*)[^\S\n]*\n([\s\S]*?)\n[^\S\n]*```[^\S\n]*$/m)
+  const code = (indent, s) => indent ? s.split('\n').map(l => l.startsWith(indent) ? l.slice(indent.length) : l.trimStart()).join('\n') : s
+  const content = parts.flatMap((p, i) => i % 4 === 0 ? blocks(p)
+    : i % 4 === 2 ? [{ type: 'codeBlock', ...(p ? { attrs: { language: p } } : {}), content: parts[i + 1] ? [{ type: 'text', text: code(parts[i - 1], parts[i + 1]) }] : [] }]
+      : [])
   return { type: 'doc', version: 1, content }
 }
 

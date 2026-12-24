@@ -75,6 +75,19 @@ test('plain text becomes a Jira document: paragraphs, lists, bold, code, links a
   assert.deepEqual(jira.toAdf('no mentions **here**').content[0].content.map(n => n.text), ['no mentions ', 'here'])
 })
 
+test('a ``` fence becomes a Jira code block, kept as written, with its language', () => {
+  const sql = "BEGIN;\nWITH old AS (\n  SELECT * FROM famsv5.settings WHERE key = 'x'\n\n), upd AS (SELECT s.* FROM old s)\n-- `not code` and **not bold**\nCOMMIT;"
+  const d = jira.toAdf(`Set (15 minutes):\n\n\`\`\`sql\n${sql}\n\`\`\`\n\nReset:\n\n\`\`\`\nSELECT 1;\n\`\`\`\n\n- after`)
+  assert.deepEqual(d.content.map(b => b.type), ['paragraph', 'codeBlock', 'paragraph', 'codeBlock', 'bulletList'])
+  assert.deepEqual(d.content[1], { type: 'codeBlock', attrs: { language: 'sql' }, content: [{ type: 'text', text: sql }] }, 'blank lines, backticks and stars inside stay as they are')
+  assert.deepEqual(d.content[3], { type: 'codeBlock', content: [{ type: 'text', text: 'SELECT 1;' }] })
+  const under = jira.toAdf('- run this:\n  ```sql\n  SELECT *\n    FROM a\n\n   WHERE b;\n  ```\n- then check')
+  assert.deepEqual(under.content.map(b => b.type), ['bulletList', 'codeBlock', 'bulletList'], 'a fence indented under a bullet')
+  assert.equal(under.content[1].content[0].text, 'SELECT *\n  FROM a\n\n WHERE b;', 'the fence\'s indent goes, the code\'s own stays')
+  assert.deepEqual(jira.toAdf('```\n\n```').content, [{ type: 'codeBlock', content: [] }], 'an empty block has no empty text node')
+  assert.equal(jira.toAdf('```sql\nno closing fence').content[0].type, 'paragraph', 'an unclosed fence stays text')
+})
+
 test('the poster\'s tools: it finds people, mentions only those the builder named and it looked up, and posts once', async () => {
   const chat = { id: 'poster-1' }
   const tools = Object.fromEntries(poster.toolsForTests(chat).map(x => [x.name, x.handler]))

@@ -1440,7 +1440,7 @@ export async function publishComment (t, key, body, mentions, why) { // exported
 
 const jiraWriteTools = chat => !jira.hasToken() || cfg.jiraAuto === false || taskOfChat(chat.id)?.unassigned ? [] : [
   ...(cfg.jiraComments === false ? [] : [tool('jira_comment', 'Post a comment on this task\'s own Jira ticket, as the user: it shows under their name. A poster agent checks it and posts it exactly as you wrote it. To mention someone so Jira notifies them, write @Name in the text (e.g. @Hanzla) and list the same name in mention. For notes to the team on the ticket (what was done, a question for the reporter), never for notes meant for the user.',
-    { text: z.string().describe('the comment as it will appear: blank lines between paragraphs, "- " bullets, **bold**, `code`, links'), mention: z.array(z.string()).optional().describe('the names you wrote after @ in text, e.g. ["Hanzla"]'), why: z.string().describe('one line: why this comment goes on the ticket now') },
+    { text: z.string().describe('the comment as it will appear: blank lines between paragraphs, "- " bullets, **bold**, `code`, links. SQL, code, a script or command output of more than one line always goes in a ``` fence on its own lines (```sql, ```js), which Jira shows as a code snippet; never paste it as plain text'), mention: z.array(z.string()).optional().describe('the names you wrote after @ in text, e.g. ["Hanzla"]'), why: z.string().describe('one line: why this comment goes on the ticket now') },
     async a => { const t = taskOfChat(chat.id); if (!t) return failed('This chat has no task'); try { return text(await builderComment(t, a)) } catch (e) { return failed(e.message) } })]),
   tool('jira_move', 'Move this task\'s own Jira ticket to another status of its workflow, as the user: it shows under their name. Use it when work that ends without a PR (a data change, a config, an investigation) is done: to the status the team expects next. Code tickets move by themselves (In Progress, Preview Testing when the PR is up, Develop Testing after the merge).',
     { to: z.string().describe('the status to move to, as Jira names it, e.g. "Staging Testing"'), why: z.string().describe('one short line: why it moves now') },
@@ -1957,7 +1957,7 @@ const ANSWER = {
   request: z.string().optional().describe('what they are asking for, in one line (required for a Jira mention or a Google Chat message)'),
   answer: z.string().describe('for the user: what you found, with evidence (file:line on develop, query results with the database, ticket links). A few short lines.'),
   confidence: z.enum(['high', 'medium', 'low']).describe('high: checked at the source; medium: likely, with one thing unchecked; low: a guess'),
-  reply: z.string().optional().describe('the reply to the person who asked, in the user\'s voice; leave it out when there is nothing to tell them yet'),
+  reply: z.string().optional().describe('the reply to the person who asked, in the user\'s voice; leave it out when there is nothing to tell them yet. SQL or code of more than one line goes in a ``` fence on its own lines (for a Jira reply with its language, ```sql), never as plain text'),
   needsBuilder: z.boolean().describe('true when the answer needs a code change, needs the problem reproduced in the running app, or you are not confident'),
   builderWhy: z.string().optional().describe('why a builder is needed, in one line'),
   builderMode: z.enum(['build', 'investigate']).optional().describe('build: a code change is needed and you know where; investigate: the cause still has to be found'),

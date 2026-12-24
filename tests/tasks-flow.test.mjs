@@ -88,6 +88,30 @@ test('git: push to a branch with another name, merge new remote commits, never t
   assert.ok(r.pushed && !r.created && r.merged === 1, 'their commit is merged in before the push')
   await assert.rejects(gitjs.commitAndPush(repo, { path: wt, branch: 'agent/abc12345', remoteBranch: 'develop', files: ['a.txt'], message: 'x' }), /Refusing to push straight to develop/)
 
+  // a commit that was made although git commit was reported as failed: a second try pushes it, and commits nothing
+  const count = () => Number(git(wt, 'rev-list', '--count', 'HEAD'))
+  fs.appendFileSync(path.join(wt, 'a.txt'), 'four\n')
+  git(wt, 'add', 'a.txt'); git(wt, 'commit', '-q', '-m', 'fix: fm-1 #time 10m third')
+  let n = count()
+  const again = { path: wt, branch: 'agent/abc12345', remoteBranch: 'feature/FM-1-new', files: ['a.txt'] }
+  await assert.rejects(gitjs.commitAndPush(repo, { ...again, message: 'fix: another message' }), /Not changed in/, 'another commit is not taken for it')
+  r = await gitjs.commitAndPush(repo, { ...again, message: 'fix: fm-1 #time 10m third' })
+  assert.ok(r.pushed && count() === n)
+  assert.match(git(wt, 'ls-remote', 'origin', 'refs/heads/feature/FM-1-new'), new RegExp(`^${git(wt, 'rev-parse', 'HEAD')}`))
+  // git commit makes the commit and then fails: it goes on to the push. A real failure still stops it.
+  const hook = path.join(main, '.git', 'hooks', 'pre-commit')
+  fs.mkdirSync(path.dirname(hook), { recursive: true })
+  fs.writeFileSync(hook, '#!/bin/sh\ngit commit -q --no-verify -m "fix: fm-1 #time 10m fourth"\nexit 1\n', { mode: 0o755 })
+  fs.appendFileSync(path.join(wt, 'a.txt'), 'five\n')
+  n = count()
+  r = await gitjs.commitAndPush(repo, { ...again, message: 'fix: fm-1 #time 10m fourth' })
+  assert.ok(r.pushed && count() === n + 1)
+  fs.writeFileSync(hook, '#!/bin/sh\necho lint error >&2\nexit 1\n', { mode: 0o755 })
+  fs.appendFileSync(path.join(wt, 'a.txt'), 'six\n')
+  await assert.rejects(gitjs.commitAndPush(repo, { ...again, message: 'fix: fm-1 #time 10m fifth' }), /git commit failed: lint error/)
+  fs.unlinkSync(hook)
+  git(wt, 'reset', '-q', '--hard')
+
   // catchUp: fast-forward a clean worktree, leave one with uncommitted changes alone
   fs.unlinkSync(path.join(wt, 'shot.png'))
   git(other, 'pull', '-q', '--no-rebase')
