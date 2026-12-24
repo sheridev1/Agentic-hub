@@ -73,10 +73,24 @@ export async function checkCommitTarget (repo, { path: dir, branch, files }) {
   if (missing.length) throw new Error(`Not changed in ${wt.path}: ${missing.join(', ')}`)
   return wt.path
 }
+// The commit an earlier try already made: git commit can make it and still fail or time out afterwards, and trying to
+// commit again then finds nothing to commit. Only when HEAD is not on the base branch, has exactly this message, holds
+// every one of these files, and none of them has changes left. Returns its short sha, or null.
+async function alreadyCommitted (repo, cwd, files, message) {
+  if (!files?.length || !message) return null
+  if ((await git(cwd, 'log', '-1', '--format=%B')).trim() !== message.trim()) return null
+  if (await git(cwd, 'merge-base', '--is-ancestor', 'HEAD', `${repo.remote}/${repo.baseBranch}`).then(() => true, () => false)) return null
+  const held = new Set((await git(cwd, 'show', '--name-only', '--format=', '-z', 'HEAD')).split('\0').map(f => f.trim()))
+  if (!files.every(f => held.has(f.replace(/\\/g, '/')))) return null
+  if ((await git(cwd, 'status', '--porcelain', '--', ...files)).trim()) return null
+  return (await git(cwd, 'rev-parse', '--short', 'HEAD')).trim()
+}
 // remoteBranch: the branch to push to when it differs from the one checked out (a task worktree is on a local
 // agent/<id> branch and pushes to the PR's branch or the ticket's new one).
 export async function commitAndPush (repo, { path: dir, branch, remoteBranch = branch, files, message, committed }) {
   if ([repo.baseBranch, 'main', 'master', 'develop'].includes(remoteBranch)) throw new Error(`Refusing to push straight to ${remoteBranch}`)
+  const onlyPush = e => { if (/List the files/.test(e.message)) return path.resolve(dir || repo.path); throw e }
+  if (!committed && files?.length) committed = await alreadyCommitted(repo, await checkCommitTarget(repo, { path: dir, branch, files: [] }).catch(onlyPush), files, message)
   const cwd = await checkCommitTarget(repo, { path: dir, branch, files: committed ? [] : files }).catch(e => {
     if (committed && /List the files/.test(e.message)) return dir || repo.path // a retry after a failed push: only push
     throw e
@@ -107,9 +121,12 @@ export async function commitAndPush (repo, { path: dir, branch, remoteBranch = b
     }
     // the hooks (lint-staged, commit-msg format) can take minutes on a busy laptop. A merge of develop skips them: they
     // would lint every file develop brought in, and develop's own lint errors would block the merge commit
-    await exec('git', ['commit', ...(inMerge ? ['--no-verify'] : []), '-m', message], { cwd, env, windowsHide: true, timeout: 600e3, maxBuffer: 50e6 }).catch(e => {
-      throw new Error(`git commit failed: ${(e.stderr || e.stdout || e.message).trim().split('\n').slice(-6).join(' ')}`)
-    })
+    // no automatic clean-up (gc) after it: git runs it before git commit returns when it cannot detach, which adds to the wait
+    const failed = await exec('git', ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 'commit', ...(inMerge ? ['--no-verify'] : []), '-m', message], { cwd, env, windowsHide: true, timeout: 600e3, maxBuffer: 50e6 }).then(() => null, e => e)
+    if (failed && !await alreadyCommitted(repo, cwd, files, message).catch(() => null)) {
+      const e = failed
+      throw new Error(`git commit failed: ${e.killed ? 'it took more than 10 minutes. ' : ''}${(e.stderr || e.stdout || e.message).trim().split('\n').slice(-6).join(' ')}`)
+    }
     sha = (await git(cwd, 'rev-parse', '--short', 'HEAD')).trim()
   }
   // the branch moved on the remote (e.g. develop was merged into it): bring those commits in first, as a merge, the way
