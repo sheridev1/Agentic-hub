@@ -14,7 +14,7 @@ const origin = path.join(tmp, 'origin.git')
 g(tmp, 'init', '-q', '--bare', '-b', 'develop', origin)
 const clone = name => {
   const d = path.join(tmp, name)
-  g(tmp, 'clone', '-q', origin, d)
+  g(tmp, 'clone', '-q', '-c', 'core.autocrlf=false', origin, d) // the files as written, on Windows too
   g(d, 'config', 'user.name', 'Ann'); g(d, 'config', 'user.email', 'a@example.com')
   return d
 }
