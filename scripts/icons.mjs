@@ -6,7 +6,7 @@ import path from 'node:path'
 
 const MAP = {
   account_circle: 'user-circle', approval_done: 'circle-check', arrow_back: 'arrow-left', arrow_forward: 'arrow-right', arrow_upward: 'arrow-up', arrow_downward: 'arrow-down', arrow_drop_down: 'chevron-down',
-  attach_file: 'paperclip', badge: 'id-badge-2', bedtime: 'moon', block: 'ban', bug_report: 'bug', build: 'tool', call_split: 'git-fork', campaign: 'speakerphone', cancel: 'circle-x',
+  apartment: 'building', attach_file: 'paperclip', badge: 'id-badge-2', bedtime: 'moon', block: 'ban', bug_report: 'bug', build: 'tool', call_split: 'git-fork', campaign: 'speakerphone', cancel: 'circle-x',
   chat_bubble_outline: 'message-circle', check: 'check', check_circle: 'circle-check', chevron_left: 'chevron-left', chevron_right: 'chevron-right', clear_all: 'clear-all', close: 'x', cloud_off: 'cloud-off', cloud_upload: 'cloud-upload',
   compare_arrows: 'arrows-left-right', confirmation_number: 'ticket', content_copy: 'copy', content_paste: 'clipboard', dashboard: 'layout-dashboard', delete: 'trash', delete_sweep: 'trash-x', description: 'file-text', difference: 'file-diff',
   edit: 'pencil', error: 'alert-circle', error_outline: 'alert-circle', event_note: 'calendar-event', expand_less: 'chevron-up', expand_more: 'chevron-down', fact_check: 'list-check', forum: 'messages', front_hand: 'hand-stop', groups: 'users-group',

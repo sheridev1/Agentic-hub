@@ -204,6 +204,12 @@ These rules are guardrails, not a sandbox. An agent that's determined to get aro
 - Cookies are HttpOnly and SameSite=Strict.
 - Every write request must carry an `x-agent-hub` header.
 
+## Office (3D)
+
+`#/office` shows the agents as people at laptops, live, and you walk around as their manager. Every task builder, answer agent, planner and watcher has a desk; a running QA, review or expert sub-agent sits with the specialists, linked to the builder that started it. The laptop shows its last steps, and the board on the wall where each task is.
+- `web/src/office/crew.js`: who is there and what they do, from the live state (tested in `tests/office.test.mjs`)
+- `web/src/office/scene.js`: the room, three.js only; loaded when the page is opened
+
 ## Config (`config.json`)
 
 - `repos`: `{ name, path, remote, baseBranch }`

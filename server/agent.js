@@ -218,7 +218,8 @@ const blockText = c => typeof c === 'string' ? c : (c || []).map(b => b.type ===
 
 export const toItems = m => {
   const ts = m.timestamp ? Date.parse(m.timestamp) : Date.now()
-  return rawItems(m).map(i => ({ ...i, ts }))
+  // parent: which sub-agent a step belongs to (the call that started it), for the office page
+  return rawItems(m).map(i => ({ ...i, ts, ...(m.parent_tool_use_id ? { parent: m.parent_tool_use_id } : {}) }))
 }
 
 // A session past config.limits.compactAtTokens is summarized and goes on from the summary (the user's decision, 28 Dec

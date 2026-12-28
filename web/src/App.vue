@@ -44,6 +44,7 @@
         <mcp-page v-else-if="state.route.name === 'mcp'" />
         <tasks-page v-else-if="state.route.name === 'tasks'" />
         <tickets-page v-else-if="state.route.name === 'tickets'" />
+        <office-page v-else-if="state.route.name === 'office'" />
         <home-page v-else />
       </q-page-container>
     </template>
@@ -57,7 +58,7 @@
 
 <script setup>
 import { useQuasar } from 'quasar'
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import ApprovalsPage from './components/ApprovalsPage.vue'
 import AuditPage from './components/AuditPage.vue'
 import McpPage from './components/McpPage.vue'
@@ -75,6 +76,8 @@ import { icons } from './icons.js'
 import { ROLES, WATCH, api, chatById, connect, enablePush, go, look, niceTitle, refresh, setLook, state, taskOfChat, taskTitle } from './store.js'
 
 const $q = useQuasar()
+// the 3D library is big, so it loads only when the office is opened
+const OfficePage = defineAsyncComponent(() => import('./components/OfficePage.vue'))
 // one line-icon style everywhere (icons.js); a name it does not have falls back to the outlined Material font
 $q.iconMapFn = name => icons[name] ? { icon: icons[name] } : /^[a-z][a-z0-9_]*$/.test(name) && name !== 'none' ? { icon: `o_${name}` } : undefined
 const drawer = ref(false)
@@ -90,7 +93,8 @@ const title = computed(() => ({
   audit: 'Activity log',
   mcp: 'Connections',
   tasks: 'Work',
-  tickets: 'Tickets'
+  tickets: 'Tickets',
+  office: 'Office'
 })[state.route.name] || 'Home')
 
 const STATUS = { running: 'Working…', waiting: 'Waiting for you', error: 'Error', idle: '' }

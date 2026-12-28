@@ -57,7 +57,8 @@ const NAV = [
   { label: 'Home', icon: 'home', hash: '#/', route: 'home' },
   { label: 'Inbox', icon: 'inbox', hash: '#/needs', route: 'needs', badge: needsYouCount },
   { label: 'Work', icon: 'task_alt', hash: '#/tasks', route: 'tasks' },
-  { label: 'Tickets', icon: 'confirmation_number', hash: '#/tickets', route: 'tickets' }
+  { label: 'Tickets', icon: 'confirmation_number', hash: '#/tickets', route: 'tickets' },
+  { label: 'Office', icon: 'apartment', hash: '#/office', route: 'office' }
 ]
 const MORE = [
   { label: 'Automation', icon: 'settings_suggest', hash: '#/team', route: 'team' },
