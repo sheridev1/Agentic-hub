@@ -515,7 +515,7 @@ function start (chat) {
   const repo = repoOf(chat)
   const k = kindOf(chat)
   const extra = k.options?.(chat) || {}
-  const rt = { inbox: new Inbox(), lastCost: 0, pending: 0 }
+  const rt = { inbox: new Inbox(), lastCost: 0, pending: 0, resumed: !!chat.started }
   // mcpAllow: the session gets only these of the user's and the repo's MCP servers, and no claude.ai connectors. Every
   // server's tools and instructions are re-read on each step, and each stdio server is a few processes for the session.
   const allowed = extra.mcpAllow && Object.fromEntries(Object.entries(localMcpServers(repo.path, { user: true })).filter(([name]) => extra.mcpAllow.includes(name)))
@@ -596,7 +596,27 @@ async function pump (id, rt) {
   }
 }
 
+function armIdle (id, rt) {
+  clearTimeout(rt.idleTimer)
+  rt.idle = true
+  rt.idleTimer = setTimeout(() => close(id), config.limits.idleMinutes * 60e3)
+}
+// A session also works without a new message from here: a sub-agent in the background finishes and its turn goes on. It
+// is not idle then, and closing it would cut the work off (FM-8213, 28 Dec 2026).
+function stillWorking (id, rt, m) {
+  if (!rt.idle) return
+  if (m.parent_tool_use_id) return armIdle(id, rt) // only a sub-agent: the chat can take a message, but stays open
+  if (m.type !== 'stream_event' && !(m.type === 'assistant' && m.message?.model !== '<synthetic>')) return
+  clearTimeout(rt.idleTimer)
+  rt.idle = false
+  update(id, { status: 'running' })
+  armTurn(id, rt)
+}
+export const turns = { onMessage, runtimes } // for tests
+
 function onMessage (id, rt, m) {
+  stillWorking(id, rt, m)
+  if (m.type === 'assistant' && m.message?.model !== '<synthetic>') rt.stepped = true
   if (m.type === 'system' && m.subtype === 'init') {
     return update(id, { apiKeySource: m.apiKeySource, mcp: mcpList(m.mcp_servers) })
   }
@@ -625,6 +645,11 @@ function onResult (id, rt, m) {
   usage[today()] = spentToday() + delta
   save('usage.json', usage)
   emit('usage', { today: spentToday() })
+  // A session resumed after it was cut off first closes the turn it was in, with an empty result and no model step. The
+  // message that resumed it is still to be answered, so nothing has ended yet.
+  const leftover = rt.resumed && !rt.stepped && !rt.command && m.subtype === 'success' && !m.is_error && !m.result
+  rt.resumed = false
+  if (leftover) return
   // Messages sent while a turn runs can be folded into that same turn, so one result may answer several
   // sends: what is still waiting is whatever the session has not picked up from the inbox yet.
   rt.pending = rt.inbox.items.length
@@ -639,9 +664,9 @@ function onResult (id, rt, m) {
   const k = kindOf(chat)
   const title = ok && k.update ? k.update : `${ok ? 'Done' : 'Failed'}: ${chat.title}`
   if (!stopped && !rt.pending && !k.quiet) notify({ title, body: text, chatId: id, chat: true })
+  // before turn_end: what listens there may send the next message, which stops this timer again
+  if (!rt.pending) armIdle(id, rt)
   if (!rt.pending) hooks.emit('turn_end', { chatId: id, ok: ok && !stopped, text: stopped && rt.stopReason ? rt.stopReason : text, stopped })
-  clearTimeout(rt.idleTimer)
-  rt.idleTimer = setTimeout(() => close(id), config.limits.idleMinutes * 60e3)
 }
 
 // images go to the model as images; uploads (any other file: PDF, sheet, log, document) are saved on this machine and
@@ -655,6 +680,8 @@ export function send (id, text, images = [], uploads = [], { typed = false } = {
   const saved = files.saveUploads(id, uploads)
   const rt = runtimes.get(id) || start(chat)
   clearTimeout(rt.idleTimer)
+  rt.idle = false
+  if (text.startsWith('/')) rt.command = true // a slash command may end with no model step
   rt.pending++
   const toldNoBudget = chat.started && chat.createdAt < BUDGET_REMOVED_AT && !chat.toldNoBudget
   if (toldNoBudget) update(id, { toldNoBudget: true })
@@ -670,9 +697,13 @@ export function send (id, text, images = [], uploads = [], { typed = false } = {
   rt.inbox.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null })
   emit('items', { chatId: id, items: [{ id: randomUUID(), ts: Date.now(), kind: 'user', text, ...(typed ? {} : { auto: readMessage(`${MARK}\n${text}`).auto }), images: images.length, ...(saved.length ? { files: saved.map(f => f.name) } : {}) }] })
   update(id, { status: 'running', title: chat.title || text.slice(0, 60) })
+  armTurn(id, rt)
+}
+
+function armTurn (id, rt) {
   clearTimeout(rt.turnTimer)
   // a kind may allow longer turns (a builder installs packages, builds, lints and tests in one turn)
-  const minutes = kindOf(chat).maxTurnMinutes || config.limits.maxTurnMinutes
+  const minutes = kindOf(getChat(id)).maxTurnMinutes || config.limits.maxTurnMinutes
   rt.turnTimer = setTimeout(() => {
     rt.stopReason = `Stopped: turn ran longer than ${minutes} minutes`
     emit('items', { chatId: id, items: [{ id: randomUUID(), ts: Date.now(), kind: 'error', text: rt.stopReason }] })

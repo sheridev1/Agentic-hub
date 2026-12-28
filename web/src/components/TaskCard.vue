@@ -278,7 +278,11 @@ const next = computed(() => {
   if (x.stopAsk) return 'Stopping. It finishes the step it is on first.'
   if (x.working || x.status === 'running') return "The assistant is working on this. You don't need to do anything."
   if (x.held && x.status === 'question') return "You stopped this. Press Start again when you're ready."
-  if (x.status === 'question') return 'It needs your answer. Pick an option or type your reply in the chat.'
+  if (x.status === 'question') {
+    if (x.result?.points?.some(p => p.verdict === 'your-call' && p.options?.length)) return 'It needs your answer. Pick an option or type your reply in the chat.'
+    if (x.result?.question || x.result?.points?.length) return 'It needs your answer. Type your reply in the chat.'
+    return 'It stopped without a report. Read its last message in the chat, then reply, or write "carry on".'
+  }
   if (x.status === 'blocked') return "It can't go on by itself. Read why, then reply in the chat."
   if (x.status === 'failed') return 'Something went wrong. Press Try again, or tell it what to change in the chat.'
   if (canSendReply.value) return 'Read the reply. Send it, or ask for a change in the chat.'
