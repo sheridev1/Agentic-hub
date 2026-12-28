@@ -1,7 +1,8 @@
 // The office page: who sits where and what they are doing, from the app's live state; and walking around the desks.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { crewOf, doingOf, makeGrid, seatCrew, stepOf } from '../web/src/office/crew.js'
+import { crewOf, doingOf, makeGrid, mistakesOf, seatCrew, stepOf } from '../web/src/office/crew.js'
+import { createFight } from '../web/src/office/fight.js'
 
 const now = 1_800_000_000_000
 const name = { task: t => ({ key: t.ticket || '', text: t.title }), chat: c => ({ key: '', text: c.title }) }
@@ -76,4 +77,28 @@ test('the way around a desk never goes through it, and a click on a desk ends be
   assert.ok(Math.hypot(at.x, at.z + 3) < 0.3)
   const end = g.path({ x: 0, z: 3 }, { x: 0, z: 0 }).at(-1)
   assert.ok(g.free(end.x, end.z))
+})
+test('mistakes come from the task record, and a clean task has none', () => {
+  assert.deepEqual(mistakesOf({ status: 'ready', reviewRounds: 1, qaRuns: 1, qaLast: 'passed' }), [])
+  assert.deepEqual(mistakesOf({ status: 'ready', reviewRounds: 3, qaRuns: 1, qaLast: 'failed', lessonCatches: ['a', 'b'] }), ['Repeated 2 known mistakes, caught in code review', 'The last QA check failed', 'Code review had to run 3 times'])
+})
+// plays a whole match: act(f) is what the manager does each frame
+const match = act => { let s = 7; const f = createFight(() => (s = s * 16807 % 2147483647) / 2147483647); let time = 0; while (!f.winner && time < 120) { act(f); f.step(1 / 30); time += 1 / 30 } return { f, time } }
+test('the fight: who only watches loses, who blocks and hits back wins with more left than who only punches', () => {
+  assert.equal(match(() => {}).f.winner, 'foe')
+  const wild = match(f => f.punch())
+  const smart = match(f => { f.block(f.foeDoes === 'windup'); if (['ready', 'dizzy'].includes(f.foeDoes)) f.punch() })
+  assert.equal(smart.f.winner, 'me')
+  assert.ok(smart.f.me > wild.f.me, `${smart.f.me} vs ${wild.f.me}`)
+  assert.ok(smart.time > 5 && smart.time < 60, String(smart.time))
+})
+test('the fight: no punch while guarding or too soon after the last one, and none after it is over', () => {
+  const f = createFight(() => 0.5)
+  f.block(true)
+  assert.equal(f.punch(), '')
+  f.block(false)
+  assert.equal(f.punch(), 'hit')
+  assert.equal(f.punch(), '')
+  while (!f.winner) f.step(0.1)
+  assert.deepEqual([f.me, f.punch(), f.step(1)], [0, '', ''])
 })

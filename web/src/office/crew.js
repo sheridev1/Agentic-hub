@@ -105,6 +105,18 @@ function helpersOf (chat, items = [], now, parent) {
   })
 }
 
+// what went wrong in a task so far, as its record has it
+export function mistakesOf (t) {
+  const n = t.lessonCatches?.length || 0
+  return [
+    t.status === 'failed' && 'The task failed',
+    n && (n === 1 ? 'Repeated a known mistake, caught in code review' : `Repeated ${n} known mistakes, caught in code review`),
+    t.qaLast === 'failed' && 'The last QA check failed',
+    t.reviewRounds > 1 && `Code review had to run ${t.reviewRounds} times`,
+    t.qaRuns > 1 && `QA had to run ${t.qaRuns} times`
+  ].filter(Boolean)
+}
+
 // s: { chats, tasks, approvals, items, streaming, brain, watchers }; name: { task(t), chat(c) } → { key, text }
 export function crewOf (s, now, { name, roles = {} }) {
   const chats = new Map((s.chats || []).map(c => [c.id, c]))
@@ -141,7 +153,7 @@ export function crewOf (s, now, { name, roles = {} }) {
     person({
       id: `task:${t.id}`, taskId: t.id, zone: 'builders', role: 'Builder', key: n.key, title: n.text, state: t.held && t.status === 'question' ? 'resting' : state,
       doing: t.held && t.status === 'question' ? 'You stopped this one' : t.status === 'question' && !r.question && !r.points?.length ? 'Stopped without a report' : doing,
-      note: t.error || r.question || r.summary || '', phase: t.phaseLabel || '', step: stepOf(t), since: t.startedAt || 0
+      note: t.error || r.question || r.summary || '', phase: t.phaseLabel || '', step: stepOf(t), since: t.startedAt || 0, mistakes: mistakesOf(t)
     }, chat)
   }
 

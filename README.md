@@ -208,6 +208,7 @@ These rules are guardrails, not a sandbox. An agent that's determined to get aro
 
 `#/office` shows the agents as people at laptops, live, and you walk around as their manager. Every task builder, answer agent, planner and watcher has a desk; a running QA, review or expert sub-agent sits with the specialists, linked to the builder that started it. The laptop shows its last steps, and the board on the wall where each task is.
 - `web/src/office/crew.js`: who is there and what they do, from the live state (tested in `tests/office.test.mjs`)
+- Somebody's panel lists the mistakes on their task's record; Punish (paper balls, push-ups, the corner) and Fight (a boxing match, rules in `web/src/office/fight.js`) are for fun and never reach the agent
 - `web/src/office/scene.js`: the room, three.js only; loaded when the page is opened
 
 ## Config (`config.json`)

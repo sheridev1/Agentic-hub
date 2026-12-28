@@ -3,6 +3,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { STATE, STEPS, makeGrid } from './crew.js'
+import { createFight } from './fight.js'
 
 const ROOM = { x0: -11, x1: 11, z0: -8, z1: 8 }
 const DOOR = { x: -10.2, z: 6.7 }
@@ -22,6 +23,11 @@ const AREAS = [
   { text: 'Builders', x: -4.4, z: 1.95 }, { text: 'Answers', x: -7.2, z: 5.75 }, { text: 'Alerts', x: -1.6, z: 5.75 },
   { text: 'Specialists', x: 7.5, z: 1.95 }, { text: 'Planner', x: 8.4, z: -4.1 }
 ]
+const RING = { x: 2.7, z: 0.6 } // the boxing ring, in the aisle
+const GYM = [{ x: 2.6, z: 3.4 }, { x: 2.6, z: 5 }, { x: 2.6, z: -2.6 }]
+const CORNER = [{ x: 3.4, z: -7.2 }, { x: 3.4, z: -6.2 }, { x: 3.4, z: -5.2 }]
+const PUSHUPS = 10
+const CORNER_SECONDS = 20
 const DAY = { sky: '#dfe9f1', wall: '#f3f1ec', floor: '#d9c3a0', seam: '#c9b08a', hemi: 2.3, ground: '#d8cbb4', sun: 2.6, sunColor: '#fff2dc', glow: 0, out: ['#9fc6e8', '#e9f3fa'], text: 'rgba(60,45,25,.5)' }
 const NIGHT = { sky: '#15181d', wall: '#5a5f68', floor: '#7d6a50', seam: '#66553d', hemi: 0.55, ground: '#3a3328', sun: 0.5, sunColor: '#a9c1ff', glow: 1, out: ['#0c1730', '#2a3f66'], text: 'rgba(255,240,215,.42)' }
 const SHIRTS = ['#3d6fb4', '#c26a3d', '#4d8a6a', '#8a5a9c', '#b8485a', '#38808a', '#a08430', '#5b6578']
@@ -33,7 +39,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z)
 const ease = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt))
 const turn = (a, b, rate, dt) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * (1 - Math.exp(-rate * dt))
 
-export function createOffice (canvas, { dark = false, calm = false, onSelect, onBoard, onWalk, place }) {
+export function createOffice (canvas, { dark = false, calm = false, onSelect, onBoard, onWalk, onAct, onFight, place }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' })
   renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.5 : 2))
   renderer.shadowMap.enabled = true
@@ -299,18 +305,38 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
     const legs = [-1, 1].map(k => joint(body, k * 0.09, 0, trousers, trousers, true))
     for (const [a, b] of arms) { a.scale.setScalar(0.82); b.scale.setScalar(1) }
     scene.add(root)
-    return { root, body, spine, head, arms, legs, phase: (h % 628) / 100, pose: { hip: 0.86, thigh: 0, shin: 0, lean: 0, nod: 0, look: 0, a: [0, 0], b: [0, 0] } }
+    return { root, body, spine, head, arms, legs, act: null, phase: (h % 628) / 100, pose: { hip: 0.86, thigh: 0, shin: 0, lean: 0, nod: 0, look: 0, tip: 0, a: [0, 0], b: [0, 0] } }
+  }
+  // standing poses of the punishments and the ring (tip: the whole body leans forward (-) or back (+), about the hips)
+  const UP = {
+    guardUp: q => ({ hip: 0.83 + Math.abs(Math.sin(q * 5)) * 0.03, step: 0.22, lean: 0.12, a: [0.95, 0.8], b: [1.75, 1.9] }),
+    jab0: () => ({ hip: 0.8, step: 0.3, lean: 0.26, a: [1.62, 0.8], b: [0.05, 1.9] }),
+    jab1: () => ({ hip: 0.8, step: -0.3, lean: 0.26, a: [0.95, 1.62], b: [1.75, 0.05] }),
+    windup: q => ({ hip: 0.78, step: 0.3, lean: -0.16, a: [0.9, -0.75 + Math.sin(q * 30) * 0.05], b: [1.7, 1.9] }),
+    cover: () => ({ hip: 0.78, step: 0.2, lean: 0.2, nod: 0.35, a: [1.5, 1.5], b: [2.05, 2.05] }),
+    flinch: () => ({ hip: 0.82, lean: -0.34, nod: -0.4, a: [0.5, 0.5], b: [1.2, 1.2] }),
+    dizzy: q => ({ hip: 0.8, lean: Math.sin(q * 4) * 0.16, look: Math.sin(q * 5) * 0.5, a: [0.15, 0.15], b: [0.3, 0.3] }),
+    knockedOut: () => ({ hip: 0.17, tip: 1.52, a: [0.2, 0.2], b: [0.1, 0.1], out: [0.9, 0.9] }),
+    cheer: q => ({ hip: 0.86 + Math.abs(Math.sin(q * 7)) * 0.14, nod: -0.15, a: [2.9, 2.9], b: [0.2, 0.2], out: [0.25, 0.25] }),
+    corner: q => ({ nod: 0.5, lean: 0.08, a: [0, 0], b: [0.1, 0.1], look: Math.sin(q * 0.8) > 0.93 ? 0.9 : 0 }),
+    sorry: () => ({ lean: 0.5, nod: 0.4, a: [0.1, 0.1], b: [0.1, 0.1] }),
+    pushup: (q, p) => { const d = (1 - Math.cos((p.act?.n || 0) * Math.PI * 2)) / 2; return { hip: 0.4 - d * 0.17, tip: -1.3 - d * 0.1, nod: -0.25, a: [1.42 - d * 0.75, 1.42 - d * 0.75], b: [0.05 + d * 1.35, 0.05 + d * 1.35], out: [0.12 + d * 0.3, 0.12 + d * 0.3] } },
+    arms: () => ({ a: [0.75, 0.75], b: [1.9, 1.9], lean: -0.04 }),
+    throwBack: () => ({ lean: -0.12, a: [0.3, 3.5], b: [0.3, 0.7] }),
+    throwOut: () => ({ lean: 0.2, a: [0.2, 1.3], b: [0.3, 0.1] })
   }
   // the pose each state is held in; everything eases towards it
   function pose (p, kind, t, dt) {
     const s = Math.sin
     const q = t + p.phase
-    const want = { hip: 0.53, thigh: 1.5, shin: -1.5, lean: 0.06, nod: 0.1, look: 0, a: [0.55, 0.55], b: [1.05, 1.05], out: [0, 0] }
+    const want = { hip: 0.53, thigh: 1.5, shin: -1.5, lean: 0.06, nod: 0.1, look: 0, tip: 0, a: [0.55, 0.55], b: [1.05, 1.05], out: [0, 0] }
     if (kind === 'walk' || kind === 'stand') {
       const w = kind === 'walk' ? s(t * 9) : 0
       Object.assign(want, { hip: 0.86 + (kind === 'walk' ? Math.abs(Math.cos(t * 9)) * 0.03 : 0), thigh: 0, shin: 0, lean: kind === 'walk' ? 0.05 : 0, nod: 0, a: [w * 0.5, -w * 0.5], b: [0.25, 0.25] })
       want.step = w * 0.62
-    } else if (kind === 'working') {
+    } else if (UP[kind]) Object.assign(want, { hip: 0.86, thigh: 0, shin: 0, lean: 0, nod: 0, step: 0 }, UP[kind](q, p))
+    else if (kind === 'bonk') Object.assign(want, { a: [2.3, 2.3], b: [1.5, 1.5], lean: 0.3, nod: 0.5 })
+    else if (kind === 'working') {
       const burst = s(q * 0.7) > -0.55 // types, then stops to read
       Object.assign(want, { a: burst ? [0.62 + s(q * 13) * 0.05, 0.62 + s(q * 11 + 1) * 0.05] : [0.6, 0.95], b: burst ? [0.98 + s(q * 15) * 0.07, 0.98 + s(q * 14 + 2) * 0.07] : [1, 1.75], nod: burst ? 0.16 : 0.05, look: s(q * 0.45) * 0.16, lean: 0.12 })
     } else if (kind === 'asking') Object.assign(want, { a: [0.5, 2.9], b: [0.9, 0.12], out: [0, 0.1 + s(q * 4) * 0.16], lean: 0, nod: -0.05, look: s(q * 0.6) * 0.5 })
@@ -318,16 +344,17 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
     else if (kind === 'ready') Object.assign(want, { a: [0.25, 0.25], b: [0.95, 0.95], lean: -0.16, nod: -0.06, look: s(q * 0.4) * 0.4 })
     else Object.assign(want, { a: [0.3, 0.3], b: [1, 1], lean: -0.05, nod: 0.02 + s(q * 0.5) * 0.03, look: s(q * 0.23) * 0.45 })
     const o = p.pose
-    const fast = kind === 'walk' ? 18 : 9
-    for (const k of ['hip', 'thigh', 'shin', 'lean', 'nod', 'look']) o[k] = ease(o[k], want[k], fast, dt)
+    const fast = kind === 'walk' ? 18 : /^(jab|throw|flinch)/.test(kind) ? 26 : 9
+    for (const k of ['hip', 'thigh', 'shin', 'lean', 'nod', 'look', 'tip']) o[k] = ease(o[k], want[k], fast, dt)
     o.step = ease(o.step || 0, want.step || 0, 20, dt)
     p.body.position.y = o.hip
+    p.body.rotation.x = o.tip
     p.spine.rotation.x = -o.lean
     p.spine.scale.y = 1 + s(q * 1.7) * 0.006
     p.head.rotation.set(-o.nod, o.look, 0)
     for (const k of [0, 1]) {
-      o.a[k] = ease(o.a[k], want.a[k], 14, dt)
-      o.b[k] = ease(o.b[k], want.b[k], 14, dt)
+      o.a[k] = ease(o.a[k], want.a[k], fast > 20 ? 30 : 14, dt)
+      o.b[k] = ease(o.b[k], want.b[k], fast > 20 ? 30 : 14, dt)
       p.arms[k][0].rotation.set(o.a[k], 0, (want.out?.[k] || 0) * (k ? 1 : -1) + (k ? 0.06 : -0.06))
       p.arms[k][1].rotation.x = o.b[k]
       const step = (k ? -1 : 1) * o.step
@@ -359,6 +386,7 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
     const here = new Set(list.map(c => c.id))
     for (const [id, p] of people) {
       if (here.has(id)) continue
+      stopAct(p)
       people.delete(id)
       leaving.add(p)
       freeSeat(p)
@@ -515,6 +543,207 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
     })
   }
 
+  // ---------- punishments and the boxing match: only for fun, nothing here reaches the agent ----------
+  const gloveMat = mat('#c8202f', { roughness: 0.4 })
+  const hatGeo = new THREE.ConeGeometry(0.115, 0.36, 20)
+  const starMat = new THREE.MeshBasicMaterial({ color: '#ffc928', toneMapped: false })
+  const starGeo = new THREE.OctahedronGeometry(0.035)
+  const paperMat = mat('#ffffff', { roughness: 1, flatShading: true })
+  const paperGeo = new THREE.IcosahedronGeometry(0.06, 0)
+  const wear = (p, k, make) => { p.worn ||= {}; if (!p.worn[k]) p.worn[k] = make() }
+  const bare = p => { for (const list of Object.values(p.worn || {})) for (const o of list) o.removeFromParent(); p.worn = null }
+  const gloves = p => wear(p, 'gloves', () => p.arms.map(([, b]) => add(b, ball, gloveMat, [0, -0.36, 0], [0.098, 0.105, 0.098])))
+  const hat = p => wear(p, 'hat', () => [add(p.head, hatGeo, mat('#fdfdfd'), [0, 0.27, 0.01]), add(p.head, ball, mat('#d23b3b'), [0, 0.45, 0.01], [0.03, 0.03, 0.03])])
+  const stars = (p, on) => {
+    if (on) wear(p, 'stars', () => { const g = new THREE.Group(); g.position.y = 0.24; p.head.add(g); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; add(g, starGeo, starMat, [Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2], [1, 1, 1], false) } return [g] })
+    else if (p.worn?.stars) { p.worn.stars[0].removeFromParent(); delete p.worn.stars }
+    if (p.worn?.stars) p.worn.stars[0].rotation.y = t * 5
+  }
+  // a comic word that pops up and fades
+  const words = {}
+  const pops = []
+  function pop (word, at, color = '#ffd21f') {
+    words[word] ||= paint(256, 128, (g, w, h) => {
+      g.translate(w / 2, h / 2); g.rotate(-0.08)
+      g.font = `900 66px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'
+      g.lineWidth = 16; g.strokeStyle = '#1b1b1f'; g.strokeText(word, 0, 0); g.fillStyle = color; g.fillText(word, 0, 0)
+    })
+    const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: words[word], transparent: true, depthTest: false, toneMapped: false }))
+    o.position.copy(at)
+    scene.add(o)
+    pops.push({ o, age: 0 })
+  }
+  const above = (p, y = 0.12) => p.head.getWorldPosition(V(0, 0, 0)).add(V(0, y, 0))
+  const say = (p, text) => { if (p.said === text) return; p.said = text; if (p.data) onAct?.(p.data.id, text) }
+
+  const matted = new THREE.Group()
+  add(matted, box, mat('#2f5f9e', { roughness: 0.95 }), [0, 0.02, 0], [2.9, 0.04, 2.2])
+  add(matted, box, mat('#e9edf2', { roughness: 0.95 }), [0, 0.023, 0], [2.6, 0.04, 1.9])
+  for (const x of [-1.4, 1.4]) for (const z of [-1.05, 1.05]) add(matted, cyl, mat(x < 0 ? '#c8202f' : '#2456b8'), [x, 0.5, z], [0.045, 1, 0.045])
+  for (const y of [0.45, 0.85]) {
+    for (const z of [-1.05, 1.05]) add(matted, box, mat('#d8dde3'), [0, y, z], [2.8, 0.022, 0.022])
+    for (const x of [-1.4, 1.4]) add(matted, box, mat('#d8dde3'), [x, y, 0], [0.022, 0.022, 2.1])
+  }
+  matted.position.set(RING.x, 0, RING.z)
+  matted.visible = false
+  scene.add(matted)
+
+  let bout = null // { p, game, stage: 'go' | 'on' | 'over', at, side, hurt, foeHurt }
+  const tell = () => { if (!bout) return onFight?.(null); const g = bout.game; onFight?.({ id: bout.p.data.id, stage: bout.stage, me: g.me, foe: g.foe, foeDoes: g.foeDoes, winner: g.winner }) }
+  const goBack = p => { p.act = { kind: 'back' }; stars(p, false); bare(p); p.way = grid.path(p.root.position, { x: p.seat.x, z: p.seat.z + 0.8 }) }
+  function stopAct (p) {
+    if (bout?.p === p) { bout = null; matted.visible = false; stars(me, false); bare(me); tell() }
+    if (!p.act) return
+    p.act = null
+    bare(p)
+    say(p, '')
+  }
+  // where you stand and look from while somebody is punished: push-ups are seen from the side
+  function watchAct (a) {
+    const gym = a.kind === 'pushups'
+    walk({ x: a.to.x + (gym ? 0.2 : -1.2), z: a.to.z + (gym ? -0.95 : 0.7) })
+    Object.assign(cam, { dist: 5, pol: 1.1, az: gym ? 0.25 : 0.5 })
+  }
+  const slot = (list, kind) => list.find((_, i) => ![...people.values()].some(p => p.act?.kind === kind && p.act.slot === i))
+  function send (p, kind, list) {
+    const s = slot(list, kind)
+    if (!s) return false
+    p.act = { kind, slot: list.indexOf(s), to: s, n: 0, age: 0 }
+    p.way = grid.path(p.root.position, s)
+    p.sits = false
+    return true
+  }
+  // kind: 'paper' | 'pushups' | 'corner'. Says why not, or ''
+  function punish (id, kind) {
+    const p = people.get(id)
+    if (!p) return 'They just left'
+    if (p.act || p.way?.length) return 'Give them a moment'
+    if (bout) return 'Finish the fight first'
+    if (kind === 'paper') { p.act = { kind, age: 0, n: 0 }; visit(id); say(p, 'Uh oh') } else {
+      if (!send(p, kind, kind === 'pushups' ? GYM : CORNER)) return 'No room left for that. Wait until somebody is back'
+      visiting = id
+      watchAct(p.act)
+      say(p, kind === 'pushups' ? 'Yes boss, on my way' : 'The corner? Fine')
+    }
+    return ''
+  }
+  function fight (id) {
+    const p = people.get(id)
+    if (!p) return 'They just left'
+    if (bout || (p.act && p.act.kind !== 'boxing') || p.way?.length) return 'Give them a moment'
+    p.act = { kind: 'boxing' }
+    p.sits = false
+    p.way = grid.path(p.root.position, { x: RING.x - 0.42, z: RING.z })
+    bout = { p, game: createFight(), stage: 'go', at: 0, side: 0, punched: 9, hurt: 9, foeHurt: 9 }
+    matted.visible = true
+    visiting = id
+    keys.clear()
+    walk({ x: RING.x + 0.42, z: RING.z })
+    Object.assign(cam, { dist: camera.aspect < 0.8 ? 7.4 : 4.6, pol: 1.2, az: 0.12 })
+    gloves(p); gloves(me)
+    say(p, 'Bring it on')
+    tell()
+    return ''
+  }
+  // both are still in the ring
+  function rematch () {
+    if (bout?.stage !== 'over') return
+    Object.assign(bout, { game: createFight(), stage: 'go', at: 0, punched: 9, hurt: 9, foeHurt: 9 })
+    say(bout.p, 'Again? Sure')
+    tell()
+  }
+  function leaveFight () { if (!bout) return; const p = bout.p; const won = bout.game.winner; stopAct(p); goBack(p); say(p, won === 'me' ? 'Okay, okay, you win' : won ? 'Back to work, champ' : 'Saved by the bell') }
+  function punch () {
+    if (bout?.stage !== 'on') return
+    const hit = bout.game.punch()
+    if (!hit) return
+    bout.side = 1 - bout.side
+    bout.punched = 0
+    if (hit !== 'guarded') bout.foeHurt = 0
+    pop(hit === 'guarded' ? 'BLOCK' : hit === 'big' ? 'KAPOW' : ['POW', 'BAM', 'BOP'][Math.floor(Math.random() * 3)], above(bout.p), hit === 'guarded' ? '#c9d3de' : hit === 'big' ? '#ff7a2f' : undefined)
+    ended()
+    tell()
+  }
+  const guard = on => { if (bout?.stage === 'on') bout.game.block(on) }
+  function ended () {
+    if (!bout.game.winner || bout.stage === 'over') return
+    bout.stage = 'over'
+    pop('K.O.', V(RING.x, 1.95, RING.z), '#ff4b3a')
+    say(bout.p, bout.game.winner === 'me' ? 'Ouch' : 'Who is the boss now?')
+  }
+  function boxing (dt) {
+    const { p, game } = bout
+    const there = !p.way?.length && !me.way?.length
+    if (bout.stage === 'go') {
+      if (!there) return
+      bout.at += dt
+      if (bout.at > 0.7) { bout.stage = 'on'; pop('FIGHT', V(RING.x, 1.9, RING.z)); say(p, ''); tell() }
+    }
+    for (const k of ['punched', 'hurt', 'foeHurt']) bout[k] += dt
+    if (bout.stage === 'on') {
+      const was = game.foeDoes
+      const got = game.step(dt)
+      if (got === 'hit') { bout.hurt = 0; pop('OOF', above(me), '#ff7a7a') } else if (got) pop('BLOCK', above(me), '#c9d3de')
+      ended()
+      if (got || game.foeDoes !== was) tell()
+    }
+    const at = [[p, -0.42, -Math.PI / 2], [me, 0.42, Math.PI / 2]]
+    for (const [who, dx, face] of at) {
+      if (who.way?.length) continue
+      const o = who.root.position
+      o.x = ease(o.x, RING.x + dx, 10, dt); o.z = ease(o.z, RING.z, 10, dt)
+      who.root.rotation.y = turn(who.root.rotation.y, face, 12, dt)
+    }
+    const down = bout.stage === 'over'
+    const won = game.winner === 'me'
+    if (!me.way?.length) pose(me, down ? (won ? 'cheer' : 'knockedOut') : bout.punched < 0.16 ? `jab${bout.side}` : bout.hurt < 0.25 ? 'flinch' : game.guard ? 'cover' : 'guardUp', t, dt)
+    if (!p.way?.length) pose(p, down ? (won ? 'knockedOut' : 'cheer') : game.foeDoes === 'strike' ? 'jab1' : bout.foeHurt < 0.2 ? 'flinch' : { windup: 'windup', guard: 'cover', dizzy: 'dizzy' }[game.foeDoes] || 'guardUp', t, dt)
+    stars(p, down ? won : game.foeDoes === 'dizzy')
+    stars(me, down && !won)
+  }
+  // one frame of somebody's punishment; false when they are to do what they always do
+  function acting (p, dt) {
+    const a = p.act
+    if (!a || a.kind === 'boxing') return !!a
+    if (a.kind === 'back') { p.act = null; setTimeout(() => { if (!p.act) say(p, '') }, 1500); return false }
+    a.age += dt
+    if (a.kind === 'paper') {
+      a.hit = (a.hit ?? 9) + dt
+      if (!a.go) { if (me.way?.length) { a.age = 0; return false } a.go = true; a.age = 0 }
+      if (a.age > 0.55 && a.n < 3 && !a.ball) {
+        a.ball = add(scene, paperGeo, paperMat, [0, 0, 0])
+        a.from = me.root.position.clone().add(V(0, 1.75, 0)); a.fly = 0
+      }
+      if (a.ball) {
+        a.fly += dt / 0.34
+        const to = p.head.getWorldPosition(V(0, 0, 0))
+        a.ball.position.lerpVectors(a.from, to, Math.min(1, a.fly)); a.ball.position.y += Math.sin(Math.min(1, a.fly) * Math.PI) * 0.22; a.ball.rotation.x = a.ball.rotation.z = t * 14
+        if (a.fly >= 1) { a.ball.removeFromParent(); a.ball = null; a.n++; a.age = 0; a.hit = 0; pop('BONK', above(p).add(V(0.5, 0, 0))); say(p, ['Hey!', 'Okay, I get it!', 'I will fix it, promise'][a.n - 1]) }
+      }
+      if (a.n >= 3 && a.age > 1.6) { p.act = null; say(p, '') }
+      if (a.hit > 0.5) return false
+      pose(p, 'bonk', t, dt)
+      return true
+    }
+    const o = p.root.position
+    o.x = ease(o.x, a.to.x, 8, dt); o.z = ease(o.z, a.to.z, 8, dt)
+    p.root.rotation.y = turn(p.root.rotation.y, a.kind === 'pushups' ? Math.PI / 2 : 0, 8, dt)
+    if (a.done) { pose(p, 'sorry', t, dt); if (a.age > 1.6) goBack(p); return true }
+    if (a.kind === 'pushups') {
+      a.n = Math.min(PUSHUPS, Math.max(0, a.age - 0.8) / 1.15)
+      say(p, `Push-up ${Math.min(PUSHUPS, Math.floor(a.n) + 1)} of ${PUSHUPS}`)
+      if (a.n >= PUSHUPS) { a.done = true; a.age = 0; say(p, "Sorry boss, won't happen again") }
+      pose(p, 'pushup', t, dt)
+    } else {
+      hat(p)
+      const left = Math.ceil(CORNER_SECONDS - a.age)
+      say(p, `In the corner, ${Math.max(1, left)} s`)
+      if (left <= 0) { a.done = true; a.age = 0; say(p, 'I have thought about it. Sorry') }
+      pose(p, 'corner', t, dt)
+    }
+    return true
+  }
+
   // ---------- the manager and the camera ----------
   const me = makePerson('manager-7', { shirt: '#2b3646', tie: true })
   me.root.position.set(ENTRY.x, 0, ENTRY.z)
@@ -525,6 +754,12 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
   const MOVE = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] }
   const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable
   const down = e => {
+    if (bout && !typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.code === 'Escape') return leaveFight()
+      if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) punch(); return }
+      if (e.key === 'Shift' || e.code === 'KeyB') return guard(true)
+      if (MOVE[e.code]) return e.preventDefault()
+    }
     if (!MOVE[e.code] || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return
     e.preventDefault()
     keys.add(e.code)
@@ -533,8 +768,8 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
     if (cam.over) { cam.over = false }
     onWalk?.()
   }
-  const up = e => keys.delete(e.code)
-  const blur = () => keys.clear()
+  const up = e => { keys.delete(e.code); if (e.key === 'Shift' || e.code === 'KeyB') guard(false) }
+  const blur = () => { keys.clear(); guard(false) }
   addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', blur)
 
   const ray = new THREE.Raycaster()
@@ -567,7 +802,7 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
   const pu = e => {
     const one = touches.size === 1
     touches.delete(e.pointerId)
-    if (e.type !== 'pointerup' || !one || moved > 6) return
+    if (e.type !== 'pointerup' || !one || moved > 6 || bout) return
     const h = pick(e)
     if (h.board) onBoard?.()
     else if (h.id) onSelect?.(h.id)
@@ -585,14 +820,15 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
   // go and stand beside somebody, close enough to read the screen
   function visit (id) {
     const p = people.get(id)
-    if (!p) return
+    if (!p || bout) return
     visiting = id
+    if (p.act?.to) return watchAct(p.act)
     walk({ x: p.seat.x - 0.85, z: p.seat.z + 0.3 })
     cam.dist = Math.min(cam.dist, 4.4)
     cam.pol = 0.98
     cam.az = 0.62
   }
-  function overview () { visiting = ''; cam.over = true; fit() }
+  function overview () { if (bout) leaveFight(); visiting = ''; cam.over = true; fit() }
   // the whole office in view: from the front, or on a tall screen from the side, where the room is deeper than wide
   function fit () {
     const a = camera.aspect
@@ -638,7 +874,7 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
   function frame (ts) {
     raf = requestAnimationFrame(frame)
     const since = ts - last
-    const lively = keys.size || me.way?.length || touches.size || leaving.size
+    const lively = keys.size || me.way?.length || touches.size || leaving.size || bout || pops.length || [...people.values()].some(p => p.act)
     if (document.hidden || since < (lively ? 14 : 30)) return // 30 a second is enough while you stand still
     last = ts
     const dt = Math.min(0.06, since / 1000)
@@ -661,12 +897,16 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
         walks = true
       }
     } else walks = follow(me, dt, 3.6)
-    if (!walks && visiting && people.has(visiting)) { const s = people.get(visiting).seat; me.root.rotation.y = turn(me.root.rotation.y, Math.atan2(me.root.position.x - s.x, me.root.position.z - s.desk), 6, dt) }
-    pose(me, walks ? 'walk' : 'stand', t, dt)
+    const seen = visiting && people.get(visiting)
+    const aim = seen && (seen.act?.to || seen.act?.kind === 'back' ? seen.root.position : { x: seen.seat.x, z: seen.act ? seen.seat.z : seen.seat.desk })
+    if (!walks && aim && !bout) me.root.rotation.y = turn(me.root.rotation.y, Math.atan2(me.root.position.x - aim.x, me.root.position.z - aim.z), 6, dt)
+    const a = seen?.act
+    if (walks || !bout) pose(me, walks ? 'walk' : a?.kind === 'paper' && a.go && a.n < 3 ? (a.ball || a.age < 0.12 ? 'throwOut' : 'throwBack') : a?.to ? 'arms' : 'stand', t, dt)
 
     for (const p of people.values()) {
       const s = p.seat
-      if (follow(p, dt, 2.3)) { pose(p, 'walk', t + p.phase, dt); continue }
+      if (follow(p, dt, 2.3)) { pose(p, 'walk', t + p.phase, dt); s.ring.visible = false; continue }
+      if (acting(p, dt)) continue
       p.sits = true
       const at = p.root.position
       at.x = ease(at.x, s.x, 7, dt); at.z = ease(at.z, s.z, 7, dt)
@@ -674,6 +914,16 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
       s.ring.visible = true
       s.ring.material.opacity = p.data.state === 'asking' && !calm ? 0.55 + Math.sin(t * 4) * 0.4 : p.data.state === 'resting' ? 0.25 : 0.85
       pose(p, p.data.state, calm ? p.phase : t, dt)
+    }
+    if (bout) boxing(dt)
+    for (let i = pops.length - 1; i >= 0; i--) {
+      const { o } = pops[i]
+      const age = pops[i].age += dt
+      const k = calm ? 1 : Math.min(1, age / 0.1) * (1 + Math.max(0, 0.14 - age) * 2)
+      o.scale.set(0.62 * k, 0.31 * k, 1)
+      o.position.y += dt * 0.35
+      o.material.opacity = Math.max(0, 1 - Math.max(0, age - 0.4) / 0.35)
+      if (age > 0.75) { scene.remove(o); o.material.dispose(); pops.splice(i, 1) }
     }
     for (const p of leaving) {
       if (follow(p, dt, 2.6)) { pose(p, 'walk', t + p.phase, dt); continue }
@@ -690,7 +940,8 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
     // the camera
     if (cam.over) cam.at.set(-0.2, 0.2, -0.4); else {
       cam.at.set(me.root.position.x, 1, me.root.position.z)
-      if (visiting && people.has(visiting)) { const s = people.get(visiting).seat; cam.at.set(s.x, 0.92, s.desk + 0.2) }
+      if (bout) cam.at.set(RING.x, 0.95, RING.z)
+      else if (aim) cam.at.set(aim.x, seen.act?.kind === 'pushups' ? 0.6 : 0.92, aim.z + (seen.act ? 0 : 0.2))
     }
     const r = calm ? 60 : 4.5
     eased.at.lerp(cam.at, 1 - Math.exp(-r * dt))
@@ -709,7 +960,7 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
     if (n > 90 && slow > 60 && easier < 2) { easier++; n = 0; slow = 33; if (easier === 1) { renderer.setPixelRatio(1); renderer.setSize(size[0], size[1], false) } else sun.castShadow = false }
     // where each label belongs on the screen
     for (const [id, p] of people) {
-      head.set(p.root.position.x, p.sits ? 1.52 : 1.9, p.root.position.z)
+      head.set(p.root.position.x, p.sits ? 1.52 : p.act?.kind === 'pushups' && !p.way?.length ? 1.05 : p.worn?.hat ? 2.2 : 1.9, p.root.position.z)
       const far = head.distanceTo(camera.position)
       head.project(camera)
       place?.(id, (head.x + 1) / 2 * size[0], (1 - head.y) / 2 * size[1], head.z < 1 && Math.abs(head.x) < 1.1 && Math.abs(head.y) < 1.1, far)
@@ -720,7 +971,7 @@ export function createOffice (canvas, { dark = false, calm = false, onSelect, on
   raf = requestAnimationFrame(frame)
 
   return {
-    sync, setDark, visit, overview, walk,
+    sync, setDark, visit, overview, walk, punish, fight, punch, guard, rematch, leaveFight,
     setShift: (x, y) => { cam.shift = x; cam.drop = y },
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, me: me.root.position.toArray(), people: people.size, over: cam.over, ms: Math.round(slow), easier }),
     dispose () {
