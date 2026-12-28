@@ -198,6 +198,7 @@ These rules are guardrails, not a sandbox. An agent that's determined to get aro
 - Tailscale and the password keep strangers out.
 - Approval prompts gate risky actions.
 - `maxTurnMinutes` (auto-stop).
+- `compactAtTokens` (400000): a chat whose conversation passes this size is summarized and goes on from the summary; the chat shows a line where it happened. Leave it out for Claude Code's own limit (967k on a 1M model).
 - `idleMinutes` (idle sessions are shut down and resumed on the next message).
 - Login is rate-limited (5 tries per 15 minutes).
 - Cookies are HttpOnly and SameSite=Strict.

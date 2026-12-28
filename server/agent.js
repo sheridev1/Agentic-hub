@@ -216,12 +216,20 @@ const userItem = (id, t, sub) => {
 }
 const blockText = c => typeof c === 'string' ? c : (c || []).map(b => b.type === 'text' ? b.text : `[${b.type}]`).join('\n')
 
-const toItems = m => {
+export const toItems = m => {
   const ts = m.timestamp ? Date.parse(m.timestamp) : Date.now()
   return rawItems(m).map(i => ({ ...i, ts }))
 }
 
+// A session past config.limits.compactAtTokens is summarized and goes on from the summary (the user's decision, 28 Dec
+// 2026; without it that happens at 967k on a 1M model). The SDK compacts this many tokens before its window is full.
+const COMPACT_RESERVE = 33_000
+export const compactSettings = (at = config.limits?.compactAtTokens) => at ? { autoCompactWindow: Math.min(1_000_000, Math.max(100_000, at + COMPACT_RESERVE)) } : {}
+const COMPACTED = '**Agent Hub** · The conversation was compacted here: it had grown long, so the session goes on from a summary of everything above.'
+
 function rawItems (m) {
+  // the summary is stored as a user message, but the user did not write it: the page shows a line in its place
+  if (m.isCompactSummary) return [{ id: m.uuid || randomUUID(), kind: 'text', text: COMPACTED, compacted: true, sub: !!m.parent_tool_use_id }]
   const sub = !!m.parent_tool_use_id
   const base = m.uuid || randomUUID()
   const content = m.message?.content
@@ -533,7 +541,7 @@ function start (chat) {
       // a step cap per turn (the answer agent): the turn ends with error_max_turns when it is reached
       ...(extra.maxTurns ? { maxTurns: extra.maxTurns } : {}),
       ...(extra.strictMcpConfig || extra.mcpAllow ? { strictMcpConfig: true } : {}),
-      ...(extra.mcpAllow ? { settings: { disableClaudeAiConnectors: true } } : {}),
+      settings: { ...compactSettings(), ...(extra.mcpAllow ? { disableClaudeAiConnectors: true } : {}) },
       ...effortOf(chat.model, extra),
       systemPrompt: { type: 'preset', preset: 'claude_code', append: [(typeof k.note === 'function' ? k.note(chat) : k.note) || MOBILE_NOTE, BITBUCKET_NOTE, JIRA_NOTE, chat.started && chat.createdAt < BUDGET_REMOVED_AT && NO_BUDGET_NOTE].filter(Boolean).join('\n\n') },
       // onlyAllowedTools: read-only roles get just their own list, not the general one (which allows git checkout)
@@ -591,6 +599,9 @@ async function pump (id, rt) {
 function onMessage (id, rt, m) {
   if (m.type === 'system' && m.subtype === 'init') {
     return update(id, { apiKeySource: m.apiKeySource, mcp: mcpList(m.mcp_servers) })
+  }
+  if (m.type === 'system' && m.subtype === 'compact_boundary') {
+    return emit('items', { chatId: id, items: [{ id: m.uuid || randomUUID(), ts: Date.now(), kind: 'text', text: COMPACTED, compacted: true }] })
   }
   if (m.type === 'stream_event') {
     const e = m.event
@@ -921,7 +932,7 @@ export async function conversation (id) {
   for (const s of new Set([...(chat.sessions || []), ...(chat.started ? [sessionOf(chat)] : [])])) {
     const got = (await getSessionMessages(s, { dir: chat.cwd }).catch(() => [])).flatMap(toItems)
     if (!got.length) missing++
-    items.push(...got.filter(i => !i.sub && ['user', 'text'].includes(i.kind)))
+    items.push(...got.filter(i => !i.sub && !i.compacted && ['user', 'text'].includes(i.kind)))
   }
   return { items, missing }
 }

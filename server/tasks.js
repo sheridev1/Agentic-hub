@@ -1602,7 +1602,7 @@ export function sessionHistory (chat) {
       if (e.type === 'assistant' && e.message?.usage) {
         const id = e.message.id || e.uuid
         if (!seen.has(id)) { seen.add(id); usage.push({ at, w: tokenWeight(e.message.usage) }) }
-      } else if (main && e.type === 'user' && !e.isSidechain && !e.isMeta) {
+      } else if (main && e.type === 'user' && !e.isSidechain && !e.isMeta && !e.isCompactSummary) {
         const c = e.message?.content
         const said = typeof c === 'string' ? c : Array.isArray(c) ? c.filter(x => x.type === 'text').map(x => x.text).join('\n') : ''
         if (typedByUser(said)) messages.push({ at, text: said })

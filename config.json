@@ -14,7 +14,8 @@
   "defaults": { "model": "claude-sonnet-5-5", "permissionMode": "default", "worktree": true },
   "limits": {
     "maxTurnMinutes": 30,
-    "idleMinutes": 10
+    "idleMinutes": 10,
+    "compactAtTokens": 400000
   },
   "allowedTools": [
     "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git fetch:*)", "Bash(git pull:*)",
